@@ -241,6 +241,37 @@
   @media(max-width:640px){.dash-table .hide-sm{display:none;} .dash-table td,.dash-table th{padding:8px 6px;}}
   .dash-table details summary{cursor:pointer;}
   details.dash-details summary{cursor:pointer;font-size:12.5px;font-weight:600;color:var(--navy);margin-top:10px;}
+  /* ---------- Job file & search report ---------- */
+  .job-thumbs{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px;margin:6px 0 4px;}
+  .job-thumb{position:relative;aspect-ratio:1/1;border-radius:8px;overflow:hidden;border:1px solid var(--border);background:#eef2f6;display:block;}
+  .job-thumb img{width:100%;height:100%;object-fit:cover;display:block;}
+  .job-thumb .tag{position:absolute;left:4px;bottom:4px;font-size:10px;font-weight:700;padding:1px 7px;border-radius:8px;background:rgba(23,37,84,.86);color:#fff;}
+  .job-thumb.done .tag{background:#15803d;}
+  .job-thumb.pending img{opacity:.5;}
+  .job-thumb.pending.failed .tag{background:#c0392b;}
+  .job-x{position:absolute;top:4px;right:4px;width:26px;height:26px;border-radius:50%;border:0;background:rgba(12,20,46,.8);color:#fff;font-size:16px;line-height:26px;padding:0;cursor:pointer;}
+  .job-sub{font-size:11.5px;font-weight:700;color:var(--navy);text-transform:uppercase;letter-spacing:.05em;margin:14px 0 4px;}
+  .job-row{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--border);font-size:13px;}
+  .job-row .name{overflow-wrap:anywhere;}
+  .job-row .links{white-space:nowrap;font-size:12.5px;}
+  .job-when{font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--text-mute);}
+  .job-log > div{padding:7px 0;border-bottom:1px solid var(--border);font-size:12.5px;line-height:1.4;}
+  .job-log b{color:var(--navy);}
+  .search-bar{display:flex;gap:8px;}
+  .search-bar input{flex:1;font-size:16px;}
+  .search-hit{display:block;width:100%;text-align:left;font:inherit;color:inherit;background:var(--card);border:1px solid var(--border);border-radius:10px;padding:10px 12px;margin-top:8px;cursor:pointer;}
+  .search-hit .top{display:flex;justify-content:space-between;gap:8px;font-weight:600;color:var(--navy);}
+  .search-hit .meta{font-size:12px;color:var(--text-mute);margin-top:3px;}
+  .rpt-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;}
+  .rpt-head .inc{font-family:'Sora',sans-serif;font-size:22px;font-weight:700;color:var(--navy);line-height:1.15;}
+  .rpt-head .addr{font-size:14px;margin-top:2px;}
+  .rpt-ids{display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px;color:var(--text-mute);margin-top:6px;}
+  .rpt-ids b{color:var(--navy);font-family:'JetBrains Mono',monospace;font-weight:600;}
+  .rpt-kv{display:grid;grid-template-columns:minmax(110px,34%) 1fr;font-size:13.5px;}
+  .rpt-kv > div{padding:6px 0;border-bottom:1px solid var(--border);overflow-wrap:anywhere;}
+  .rpt-kv > div:nth-child(odd){color:var(--text-mute);font-size:12px;padding-right:8px;}
+  .rpt-minimap{height:220px;border-radius:10px;border:1px solid var(--border);margin-top:6px;z-index:0;}
+  .rpt-sitemap{max-width:100%;border-radius:8px;border:1px solid var(--border);display:block;margin-top:8px;}
 </style>
 </head>
 <body>
@@ -258,6 +289,7 @@
   <button data-tab="active">Active <span class="count" id="countActive">0</span></button>
   <button data-tab="completion">Completion</button>
   <button data-tab="log">Completed Log <span class="count" id="countDone">0</span></button>
+  <button data-tab="search">Search</button>
   <button data-tab="map">Map</button>
   <button data-tab="dashboard" id="dashTabBtn" style="display:none;">Dashboard</button>
 </nav>
@@ -340,6 +372,7 @@
       </div>
       <div class="small-note" id="lastSyncedNote">Not synced yet</div>
       <div id="settingsBox" style="display:none;margin-top:12px;padding-top:12px;border-top:1px solid var(--border);">
+        <div id="signedInNote" class="small-note" style="display:none;margin:0 0 12px;font-size:13px;"></div>
         <label>Your Name (for attribution)</label>
         <div class="settings-row">
           <input type="text" id="userName" placeholder="e.g. Jason Turner">
@@ -352,6 +385,12 @@
           <button class="btn btn-cyan" onclick="saveSheetsUrl()">Save</button>
         </div>
         <div class="small-note">Every device using this same URL shares the same ticket list. Enter it once per device — after that, just use "Sync Now" above.</div>
+        <label style="margin-top:14px;">App Key</label>
+        <div class="settings-row">
+          <input type="password" id="appKey" placeholder="Paste the key from Apps Script" autocomplete="off">
+          <button class="btn btn-cyan" onclick="saveAppKey()">Save</button>
+        </div>
+        <div class="small-note">Required once the Apps Script has a key set. Requests without it are refused, so the script URL alone can't be used to read or change tickets.</div>
         <label style="margin-top:14px;">Text Contacts</label>
         <div id="contactsList"></div>
         <div class="settings-row" style="margin-top:8px;">
@@ -442,10 +481,32 @@
       </div>
       <div class="field full"><label>Completion Notes</label><textarea id="c_notes" placeholder="Optional notes about the locate..."></textarea></div>
 
+      <div class="field full">
+        <label>Completion Photos <span style="color:var(--cyan);">· required</span></label>
+        <button class="btn btn-cyan" type="button" onclick="document.getElementById('c_photos').click()">+ Add Completion Photo</button>
+        <input type="file" accept="image/*" multiple id="c_photos" style="display:none;" onchange="handleCompletionPhotos(event)">
+        <div id="c_photoPreviews" class="job-thumbs"></div>
+        <div class="small-note" id="c_photoNote">At least one photo of the finished locate. Each photo is stamped with the incident #, time and GPS, saved to the incident's folder in Drive, and put in the completion report.</div>
+      </div>
+
       <div class="row-btns">
         <button class="btn btn-primary btn-block" id="completeBtn" onclick="completeTicket()">Mark Complete</button>
       </div>
     </div>
+  </section>
+
+  <!-- SEARCH PANEL -->
+  <section class="panel" id="panel-search">
+    <div class="card">
+      <h2>Find a Locate</h2>
+      <div class="hint">Search by Incident #, Ticket #, or Invoice #. Opens the job report with locate details, photos, documents and the job site map.</div>
+      <form class="search-bar" onsubmit="event.preventDefault(); runJobSearch();">
+        <input type="search" id="jobSearchInput" inputmode="search" autocomplete="off" placeholder="e.g. 3012345, FT-20261109-001, INV-13652" oninput="runJobSearch(true)">
+        <button class="btn btn-primary" type="submit">Search</button>
+      </form>
+      <div id="jobSearchResults"></div>
+    </div>
+    <div id="jobReportWrap"></div>
   </section>
 
   <!-- COMPLETED LOG PANEL -->
@@ -687,6 +748,69 @@ function loadSettings(){
 }
 function saveSettings(s){ localStorage.setItem(SETTINGS_KEY, JSON.stringify(s)); }
 
+/* ---------- App key + signed-in user on every Apps Script request ---------- */
+// Wraps fetch once so every existing call to the Apps Script URL (sync,
+// uploads, invoices, job folders) carries the app key and the signed-in
+// email, without touching each call site. POST bodies get "appKey"/"user";
+// GETs get ?key=. Requests to anything else pass through untouched.
+const _rawFetch = window.fetch.bind(window);
+window.fetch = function(input, init){
+  try{
+    const s = loadSettings();
+    const url = typeof input === 'string' ? input : (input && input.url) || '';
+    if(s.sheetsUrl && url && url.indexOf(s.sheetsUrl) === 0 && (s.appKey || s.accessEmail)){
+      init = init || {};
+      const method = String(init.method || 'GET').toUpperCase();
+      if(method === 'POST' && typeof init.body === 'string'){
+        const body = JSON.parse(init.body);
+        if(s.appKey) body.appKey = s.appKey;
+        if(s.accessEmail) body.user = s.accessEmail;
+        init = {...init, body: JSON.stringify(body)};
+      } else if(method === 'GET' && s.appKey){
+        input = url + (url.indexOf('?') >= 0 ? '&' : '?') + 'key=' + encodeURIComponent(s.appKey);
+      }
+    }
+  }catch(e){ /* never block a request because of the wrapper */ }
+  return _rawFetch(input, init);
+};
+
+// When the app sits behind Cloudflare Access, the login service tells us who
+// is signed in. Their name becomes the attribution name on this device.
+async function loadSignedInUser(){
+  try{
+    const r = await _rawFetch('/cdn-cgi/access/get-identity', {credentials:'same-origin', cache:'no-store'});
+    if(!r.ok) return;
+    const id = await r.json();
+    const email = String(id.email || '').trim().toLowerCase();
+    if(!email) return;
+    const name = String(id.name || '').trim() || email.split('@')[0].replace(/[._]+/g,' ').replace(/\b\w/g, c=>c.toUpperCase());
+    const s = loadSettings();
+    const next = {...s, accessEmail: email, accessName: name};
+    if(!s.userName || s.userNameFromLogin || s.accessEmail !== email){ next.userName = name; next.userNameFromLogin = true; }
+    saveSettings(next);
+    applySignedInUi();
+    try{ applyAdminVisibility(); }catch(e){}
+  }catch(e){ /* not behind Cloudflare Access (or offline) — the app works as before */ }
+}
+function applySignedInUi(){
+  const s = loadSettings();
+  const note = document.getElementById('signedInNote');
+  const nameInput = document.getElementById('userName');
+  if(!note || !nameInput) return;
+  if(s.accessEmail){
+    note.style.display = 'block';
+    note.innerHTML = 'Signed in as <b>'+esc(s.accessName || s.accessEmail)+'</b> ('+esc(s.accessEmail)+') — <a href="/cdn-cgi/access/logout">Sign out</a>';
+    nameInput.value = s.userName || s.accessName || '';
+    nameInput.disabled = true;
+    nameInput.title = 'Set by your login';
+  } else {
+    note.style.display = 'none';
+    nameInput.disabled = false;
+  }
+  const cb = document.getElementById('c_completedBy');
+  if(cb && !cb.value && s.userName) cb.value = s.userName;
+}
+
 let TICKETS = loadTickets();
 // These are referenced by code that runs immediately on load (updateCounts,
 // logDebug), so they must be declared here — not further down near the
@@ -714,6 +838,17 @@ let dashResizeTimer = null;
 let dashShowAllUnbilled = false;
 const DASH_BLUE = '#3b5bdb';   // incoming / open work
 const DASH_ORANGE = '#ea580c'; // completed work (brand accent)
+// Job file / search state — declared here with the rest for the same reason.
+const JOB_PENDING = {};        // ticketId -> uploads sent but not yet seen in Drive
+const JOB_AWAIT_REPORT = {};   // ticketId -> time a report build was requested
+const JOB_REFRESH_TIMERS = {};
+const JOB_LOADING = {};
+const JOB_ERRORS = {};
+let JOB_SERVER_MISSING = false;
+let pendingCompletionFiles = []; // photos picked on the Completion tab
+let currentDetailId = null;
+let currentReportId = null;
+let rptMiniMap = null;
 
 function flashAutosave(){
   const el = document.getElementById('autosaveText');
@@ -733,6 +868,7 @@ document.querySelectorAll('nav.tabs button').forEach(btn=>{
     if(btn.dataset.tab==='log') renderDoneTable();
     if(btn.dataset.tab==='intake') updateTicketPreview();
     if(btn.dataset.tab==='dashboard') renderDashboard();
+    if(btn.dataset.tab==='search') setTimeout(()=>{ const i=document.getElementById('jobSearchInput'); if(i && !i.value) i.focus(); if(rptMiniMap) rptMiniMap.invalidateSize(); }, 60);
     if(btn.dataset.tab==='map'){
       initCityMapIfNeeded();
       // Leaflet needs a size recalculation once its container is actually visible.
@@ -1150,6 +1286,7 @@ async function saveNewTicket(){
   updateCounts();
   showToast('Ticket '+ticket.ticketId+' created');
   pushTicketToSheets(ticket);
+  jobPost({...jobBasePayload(ticket), action:'jobEnsure', note:'Ticket created'+(isEmergency ? ' (EMERGENCY)' : '')});
 
   const sheetsUrl = loadSettings().sheetsUrl;
   let anySlotHadContent = false;
@@ -1454,6 +1591,7 @@ function detailSiteMapSlotHtml(t, slot){
 function openDetail(id){
   const t = TICKETS.find(x=>x.ticketId===id);
   if(!t) return;
+  currentDetailId = id;
   document.getElementById('detailContent').innerHTML = `
     <h2 style="margin-bottom:10px;color:var(--navy);">${t.ticketId}</h2>
     <div class="ticket-summary">
@@ -1491,6 +1629,10 @@ function openDetail(id){
       ${t.status==='completed' ? `<button class="btn btn-primary btn-block" onclick="generateInvoicePDF('${t.ticketId}')">Generate Invoice</button>` : ''}
     </div>
     <div style="margin-bottom:14px;">
+      <label>Job File — Incident ${esc(jobKey(t))}</label>
+      <div class="ticket-summary" id="jobFileWrap">${jobFileInnerHtml(t)}</div>
+    </div>
+    <div style="margin-bottom:14px;">
       <label>Site Maps (up to 4)</label>
       ${[1,2,3,4].map(slot=>detailSiteMapSlotHtml(t, slot)).join('')}
       ${t.workOrderPdfUrl ? `<div class="small-note" style="margin-top:8px;">Work Order PDF (with all maps): <a href="${t.workOrderPdfUrl}" target="_blank" rel="noopener">View</a> &nbsp;|&nbsp; <a href="${driveDownloadUrl(t.workOrderPdfUrl)}">Download</a></div>` : ''}
@@ -1498,6 +1640,7 @@ function openDetail(id){
     <button class="btn btn-red btn-block" onclick="deleteTicket('${t.ticketId}')">Delete Ticket</button>
   `;
   document.getElementById('detailModal').classList.add('active');
+  jobFetch(id);
 }
 
 // ---------- ROUTE BUILDER ----------
@@ -1627,6 +1770,9 @@ function exportTicketPDF(ticketId){
   const t = TICKETS.find(x=>x.ticketId===ticketId);
   if(!t) return;
   const mapImgs = [1,2,3,4].map(s=>t[siteMapSlotFieldKey(s,'local')] || t[siteMapSlotFieldKey(s,'url')]).filter(Boolean);
+  const compImgs = jobPhotos(t).filter(p=>p.category==='completion');
+  const progImgs = jobPhotos(t).filter(p=>p.category!=='completion');
+  const photoBlock = (title, list)=> list.length ? `<h2>${title}</h2>` + list.map(p=>`<img src="${driveThumb(p.id,1400)}" style="max-width:100%;margin-bottom:4px;display:block;"><div style="font-size:9px;color:#5b6b7c;margin-bottom:12px;"><a href="${escAttr(p.url)}">${esc(p.name)}</a></div>`).join('') : '';
   const win = window.open('', '_blank');
   if(!win){ showToast('Pop-up blocked — allow pop-ups to export PDF'); return; }
   const rows = (label, value) => `<tr><td class="k">${label}</td><td>${esc(value)||'—'}</td></tr>`;
@@ -1644,7 +1790,7 @@ function exportTicketPDF(ticketId){
       .badge{display:inline-block;padding:2px 10px;border-radius:12px;font-size:11px;font-weight:bold;}
       @media print{ body{margin:12mm;} }
     </style></head><body>
-    <h1>Fiber911 — Locate Work Order</h1>
+    <h1>Fiber911 — Locate ${t.status==='completed' ? 'Completion Report' : 'Work Order'}</h1>
     <div class="sub">Ticket ${esc(t.ticketId)} &middot; Printed ${new Date().toLocaleString()}</div>
 
     <h2>Work Order</h2>
@@ -1674,11 +1820,13 @@ function exportTicketPDF(ticketId){
       ${rows('Notes', t.notes)}
     </table>` : ''}
 
+    ${photoBlock('Completion Photos', compImgs)}
+    ${photoBlock('Progress Photos', progImgs)}
     ${mapImgs.length ? `<h2>Site Map${mapImgs.length>1?'s':''}</h2>` + mapImgs.map(img=>`<img src="${img}" style="max-width:100%;margin-bottom:10px;display:block;">`).join('') : ''}
     </body></html>`);
   win.document.close();
   win.focus();
-  setTimeout(()=>win.print(), 300); // give images a moment to load before printing
+  setTimeout(()=>win.print(), (compImgs.length+progImgs.length) ? 1500 : 300); // give images a moment to load before printing
 }
 
 /* ---------- Invoice Generation ---------- */
@@ -2038,15 +2186,47 @@ function renderCompletionSummary(){
     <div><span class="k">Address:</span> ${esc(t.addrNum)} ${esc(t.street)}</div>
     <div><span class="k">Description:</span> ${esc(t.description)||'—'}</div>
     <div><span class="k">Permit #:</span> ${esc(t.permitNum)||'—'}</div>
+    ${(()=>{ const n = jobPhotos(t).filter(p=>p.category==='completion').length;
+      return n ? `<div><span class="k">Completion photos on file:</span> ${n} (more can be added below)</div>` : ''; })()}
   </div>`;
 }
-function completeTicket(){
+async function completeTicket(){
   const id = document.getElementById('completionSelect').value;
   if(!id){ showToast('Select a ticket first'); return; }
   const completedBy = val('c_completedBy');
   if(!completedBy){ showToast('Enter who completed the job'); return; }
   const t = TICKETS.find(x=>x.ticketId===id);
   if(!t) return;
+  const s = loadSettings();
+  const onFile = jobPhotos(t).filter(p=>p.category==='completion').length;
+  if(!pendingCompletionFiles.length && !onFile){
+    showToast('Add at least one completion photo before marking complete');
+    document.getElementById('c_photoNote').scrollIntoView({behavior:'smooth', block:'center'});
+    return;
+  }
+  if(pendingCompletionFiles.length && !s.sheetsUrl){
+    showToast('Add your Apps Script URL under Sheets Settings so photos can be saved to Drive');
+    return;
+  }
+  // Stamp the photos BEFORE changing anything, so an unreadable photo
+  // never leaves a ticket marked complete without its picture.
+  const btn = document.getElementById('completeBtn');
+  const label = btn.textContent;
+  btn.disabled = true; btn.textContent = 'Processing photos…';
+  const photos = [];
+  try{
+    const latlng = await getQuickLocation();
+    for(const p of pendingCompletionFiles){
+      const dataUrl = await stampPhoto(p.file, t, 'Completion', latlng);
+      photos.push({filename: jobFileName(t,'completion','jpg'), category:'completion', mimeType:'image/jpeg', base64: dataUrl.split(',')[1], latlng, thumb: dataUrl});
+    }
+  }catch(e){
+    showToast('Could not read one of the photos — remove it and try again');
+    btn.disabled = false; btn.textContent = label;
+    return;
+  }
+  btn.textContent = label;
+
   t.status = 'completed';
   t.completedBy = completedBy;
   t.completedAt = document.getElementById('c_completedAt').value || toLocalInputValue(new Date());
@@ -2058,12 +2238,547 @@ function completeTicket(){
   saveTickets(TICKETS);
   updateCounts();
   ['c_completedBy','c_duration','c_footage','c_invoiceNum','c_notes'].forEach(id=>document.getElementById(id).value='');
+  clearCompletionPhotos();
   populateCompletionSelect();
   renderDoneTable();
-  showToast('Ticket '+t.ticketId+' marked complete');
+  showToast('Ticket '+t.ticketId+' marked complete — saving photos and building the report');
   pushTicketToSheets(t);
+
+  if(s.sheetsUrl){
+    const summary = ['Completed by '+t.completedBy,
+      t.duration ? t.duration+' hrs' : '', t.footage ? t.footage+' ft traced' : '', t.notes].filter(Boolean).join(' · ');
+    jobQueuePending(t, photos);
+    jobPost({...jobBasePayload(t), action:'jobComplete', files: photos.map(jobWireFile), note: summary, report: jobReportPayload(t)});
+    JOB_AWAIT_REPORT[t.ticketId] = Date.now();
+    jobScheduleRefresh(t.ticketId, [10000, 25000, 45000, 75000, 120000]);
+  }
   if(confirm('Ticket marked complete. Generate the invoice now?')) generateInvoicePDF(t.ticketId);
 }
+
+/* ---------- Job File: one Drive folder per Incident # ---------- */
+// Every locate gets a Google Drive folder named with its Incident # (the
+// Ticket # only when there's no incident #), with Photos / Documents /
+// Report inside. The Apps Script add-on (JobFolders.gs) owns the folder.
+// Uploads are fire-and-forget POSTs like the site maps (the POST response
+// hits the same CORS wall), then confirmed by reading the folder back over
+// GET, which works reliably.
+function jobKey(t){ return String(t.incident||'').trim() || t.ticketId; }
+function jobPhotos(t){ return (t.job && t.job.photos) || []; }
+function driveThumb(id, w){ return 'https://drive.google.com/thumbnail?id='+encodeURIComponent(id)+'&sz=w'+(w||600); }
+function driveDownloadById(id){ return 'https://drive.google.com/uc?export=download&id='+encodeURIComponent(id); }
+function escAttr(s){ return (s||'').toString().replace(/&/g,'&amp;').replace(/"/g,'&quot;').replace(/</g,'&lt;'); }
+function jobStamp(){
+  const d = new Date(), p = n=>String(n).padStart(2,'0');
+  return d.getFullYear()+p(d.getMonth()+1)+p(d.getDate())+'-'+p(d.getHours())+p(d.getMinutes())+p(d.getSeconds());
+}
+function jobFileName(t, category, ext){
+  return jobKey(t).replace(/[^\w.-]+/g,'-')+'_'+category+'_'+jobStamp()+'_'+Math.random().toString(36).slice(2,6)+'.'+ext;
+}
+function jobFmtWhen(iso){
+  const d = new Date(iso);
+  return isNaN(d) ? (iso||'') : d.toLocaleString([], {month:'numeric', day:'numeric', year:'2-digit', hour:'numeric', minute:'2-digit'});
+}
+function jobBasePayload(t){
+  return {incident: String(t.incident||'').trim(), ticketId: t.ticketId, by: loadSettings().userName || ''};
+}
+// Everything the server needs to build the completion report, using the
+// same column names the sheet uses.
+function jobReportPayload(t){
+  const row = ticketToRow(t);
+  ['Site Map URL','Site Map URL 2','Site Map URL 3','Site Map URL 4','Invoice PDF URL','Work Order PDF URL','Site Map Attached','Updated At']
+    .forEach(k=>delete row[k]);
+  return {
+    ticket: row,
+    siteMapUrls: [1,2,3,4].map(s=>t[siteMapSlotFieldKey(s,'url')]).filter(u=>u && !/^ERROR/.test(u)),
+    company: getInvoiceSettings().companyName
+  };
+}
+function jobWireFile(f){ const {thumb, ...rest} = f; return rest; }
+function jobPost(payload){
+  const s = loadSettings();
+  if(!s.sheetsUrl) return Promise.resolve(false);
+  return fetch(s.sheetsUrl, {method:'POST', headers:{'Content-Type':'text/plain;charset=utf-8'}, body: JSON.stringify(payload)})
+    .then(()=>{ logDebug('jobPost '+payload.action+' sent for '+payload.ticketId); return true; })
+    .catch(e=>{ logDebug('jobPost '+payload.action+' not confirmed by browser (may still have worked): '+e.message); return false; });
+}
+function jobQueuePending(t, files){
+  const list = JOB_PENDING[t.ticketId] = JOB_PENDING[t.ticketId] || [];
+  files.forEach(f=>list.push({name:f.filename, category:f.category, thumb:f.thumb||'', file:f, status:'sending'}));
+}
+
+function getQuickLocation(){
+  return new Promise(resolve=>{
+    if(!navigator.geolocation) return resolve('');
+    let done = false;
+    const finish = v=>{ if(!done){ done = true; resolve(v); } };
+    setTimeout(()=>finish(''), 7000);
+    navigator.geolocation.getCurrentPosition(
+      p=>finish(p.coords.latitude.toFixed(6)+', '+p.coords.longitude.toFixed(6)),
+      ()=>finish(''),
+      {enableHighAccuracy:true, timeout:6500, maximumAge:60000});
+  });
+}
+// Resizes to 1600px and burns a caption bar into the photo: incident #,
+// address, date/time and GPS — so the evidence travels with the image.
+function stampPhoto(file, t, label, latlng){
+  return new Promise((resolve, reject)=>{
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = ()=>{
+      const maxSide = 1600;
+      let w = img.naturalWidth, h = img.naturalHeight;
+      if(Math.max(w,h) > maxSide){ const k = maxSide/Math.max(w,h); w = Math.round(w*k); h = Math.round(h*k); }
+      const c = document.createElement('canvas'); c.width = w; c.height = h;
+      const g = c.getContext('2d');
+      g.drawImage(img, 0, 0, w, h);
+      const fs = Math.max(14, Math.round(Math.min(w,h)/34));
+      const lh = Math.round(fs*1.35), pad = Math.round(fs*0.6);
+      const lines = [
+        'Fiber911 · '+label+' · Incident '+jobKey(t),
+        [((t.addrNum||'')+' '+(t.street||'')).trim(), new Date().toLocaleString(), latlng].filter(Boolean).join(' · ')
+      ];
+      const barH = lines.length*lh + pad*2;
+      g.fillStyle = 'rgba(12,20,46,0.74)'; g.fillRect(0, h-barH, w, barH);
+      g.fillStyle = '#fff'; g.font = '600 '+fs+'px Arial, Helvetica, sans-serif'; g.textBaseline = 'top';
+      lines.forEach((ln,i)=>g.fillText(ln, pad, h-barH+pad+i*lh, w-pad*2));
+      URL.revokeObjectURL(url);
+      resolve(c.toDataURL('image/jpeg', 0.8));
+    };
+    img.onerror = ()=>{ URL.revokeObjectURL(url); reject(new Error('Could not read image')); };
+    img.src = url;
+  });
+}
+function readFileAsBase64(file){
+  return new Promise((resolve, reject)=>{
+    const r = new FileReader();
+    r.onload = ()=>resolve(String(r.result).split(',')[1] || '');
+    r.onerror = ()=>reject(new Error('Could not read file'));
+    r.readAsDataURL(file);
+  });
+}
+
+// Reads the incident folder (files + timeline) and caches it on the ticket.
+async function jobFetch(ticketId){
+  const t = TICKETS.find(x=>x.ticketId===ticketId);
+  const s = loadSettings();
+  if(!t || !s.sheetsUrl) return;
+  const u = s.sheetsUrl + (s.sheetsUrl.indexOf('?')>=0 ? '&' : '?') + 'action=jobFolder'
+    + '&incident='+encodeURIComponent(String(t.incident||'').trim())
+    + '&ticketId='+encodeURIComponent(t.ticketId) + '&_='+Date.now();
+  JOB_LOADING[ticketId] = true;
+  jobRerender(ticketId);
+  try{
+    const r = await fetchWithTimeout(u, {method:'GET'}, 25000);
+    const data = await r.json();
+    if(Array.isArray(data.tickets) && data.exists === undefined){
+      JOB_SERVER_MISSING = true; // the Apps Script add-on isn't deployed yet
+    } else if(data.ok === false){
+      JOB_ERRORS[ticketId] = data.error==='unauthorized' ? 'App key missing or wrong — check Sheets Settings' : (data.error || 'Unknown error');
+      logDebug('jobFolder error for '+ticketId+': '+data.error);
+    } else {
+      JOB_SERVER_MISSING = false;
+      delete JOB_ERRORS[ticketId];
+      t.job = {
+        exists: !!data.exists, folderUrl: data.folderUrl || '',
+        photos: data.photos || [], documents: data.documents || [], reports: data.reports || [],
+        log: (data.log || []).slice(-80), fetchedAt: new Date().toISOString()
+      };
+      const names = new Set(t.job.photos.concat(t.job.documents).map(f=>f.name));
+      if(JOB_PENDING[ticketId]) JOB_PENDING[ticketId] = JOB_PENDING[ticketId].filter(p=>!names.has(p.name));
+      const since = JOB_AWAIT_REPORT[ticketId];
+      if(since && t.job.reports.some(r=>Date.parse(r.updated) >= since - 60000)){
+        delete JOB_AWAIT_REPORT[ticketId];
+        showToast('Completion report ready for incident '+jobKey(t));
+      }
+      saveTickets(TICKETS);
+    }
+  }catch(e){
+    JOB_ERRORS[ticketId] = e.name==='AbortError' ? 'Timed out reading the folder' : e.message;
+    logDebug('jobFetch failed for '+ticketId+': '+JOB_ERRORS[ticketId]);
+  }
+  delete JOB_LOADING[ticketId];
+  jobRerender(ticketId);
+}
+function jobScheduleRefresh(ticketId, delays){
+  (JOB_REFRESH_TIMERS[ticketId] || []).forEach(clearTimeout);
+  delays = delays || [5000, 12000, 25000, 45000];
+  JOB_REFRESH_TIMERS[ticketId] = delays.map((d,i)=>setTimeout(async ()=>{
+    const waiting = (JOB_PENDING[ticketId]||[]).some(p=>p.status==='sending') || JOB_AWAIT_REPORT[ticketId];
+    if(!waiting) return;
+    await jobFetch(ticketId);
+    if(i === delays.length-1){
+      (JOB_PENDING[ticketId]||[]).forEach(p=>{ if(p.status==='sending') p.status = 'failed'; });
+      if(JOB_AWAIT_REPORT[ticketId]){ delete JOB_AWAIT_REPORT[ticketId]; JOB_ERRORS[ticketId] = 'The report didn’t show up yet — tap Refresh, or Build Report again.'; }
+      jobRerender(ticketId);
+    }
+  }, d));
+}
+function jobRetry(ticketId, name){
+  const t = TICKETS.find(x=>x.ticketId===ticketId);
+  const p = (JOB_PENDING[ticketId]||[]).find(x=>x.name===name);
+  if(!t || !p) return;
+  p.status = 'sending';
+  const rebuild = t.status==='completed' && p.category==='completion';
+  jobPost({...jobBasePayload(t), action:'jobUpload', files:[jobWireFile(p.file)], rebuildReport: rebuild, report: rebuild ? jobReportPayload(t) : undefined});
+  if(rebuild) JOB_AWAIT_REPORT[ticketId] = Date.now();
+  jobRerender(ticketId);
+  jobScheduleRefresh(ticketId);
+}
+function jobDiscard(ticketId, name){
+  JOB_PENDING[ticketId] = (JOB_PENDING[ticketId]||[]).filter(x=>x.name!==name);
+  jobRerender(ticketId);
+}
+
+async function jobAddPhotos(ticketId, event, category){
+  const files = [...event.target.files]; event.target.value = '';
+  const t = TICKETS.find(x=>x.ticketId===ticketId);
+  if(!t || !files.length) return;
+  if(!loadSettings().sheetsUrl){ showToast('Add your Apps Script URL under Sheets Settings first'); return; }
+  showToast('Processing '+files.length+' photo'+(files.length>1?'s':'')+'…');
+  const latlng = await getQuickLocation();
+  const out = [];
+  for(const f of files){
+    try{
+      const dataUrl = await stampPhoto(f, t, category==='completion' ? 'Completion' : 'Progress', latlng);
+      out.push({filename: jobFileName(t, category, 'jpg'), category, mimeType:'image/jpeg', base64: dataUrl.split(',')[1], latlng, thumb: dataUrl});
+    }catch(e){ showToast('Could not read one of the photos'); }
+  }
+  if(!out.length) return;
+  // Adding a completion photo to a finished job refreshes its report too.
+  const rebuild = category==='completion' && t.status==='completed';
+  jobQueuePending(t, out);
+  jobPost({...jobBasePayload(t), action:'jobUpload', files: out.map(jobWireFile), rebuildReport: rebuild, report: rebuild ? jobReportPayload(t) : undefined});
+  if(rebuild) JOB_AWAIT_REPORT[ticketId] = Date.now();
+  jobRerender(ticketId);
+  jobScheduleRefresh(ticketId, rebuild ? [10000,25000,45000,75000] : undefined);
+  showToast('Sending to the incident folder in Drive…');
+}
+async function jobAddDocuments(ticketId, event){
+  const files = [...event.target.files]; event.target.value = '';
+  const t = TICKETS.find(x=>x.ticketId===ticketId);
+  if(!t || !files.length) return;
+  if(!loadSettings().sheetsUrl){ showToast('Add your Apps Script URL under Sheets Settings first'); return; }
+  const out = [];
+  for(const f of files){
+    if(f.size > 20*1024*1024){ showToast(f.name+' is over 20 MB — too large to send'); continue; }
+    try{
+      const dot = f.name.lastIndexOf('.');
+      const base = (dot>0 ? f.name.slice(0,dot) : f.name).replace(/[^\w.-]+/g,'-').slice(0,60);
+      const ext = dot>0 ? f.name.slice(dot+1).toLowerCase() : 'bin';
+      out.push({filename: jobKey(t).replace(/[^\w.-]+/g,'-')+'_'+base+'_'+jobStamp()+'.'+ext, category:'document',
+        mimeType: f.type || 'application/octet-stream', base64: await readFileAsBase64(f), note: f.name});
+    }catch(e){ showToast('Could not read '+f.name); }
+  }
+  if(!out.length) return;
+  jobQueuePending(t, out);
+  jobPost({...jobBasePayload(t), action:'jobUpload', files: out.map(jobWireFile)});
+  jobRerender(ticketId);
+  jobScheduleRefresh(ticketId);
+  showToast('Sending '+out.length+' document'+(out.length>1?'s':'')+' to Drive…');
+}
+function jobAddNote(ticketId){
+  const el = document.getElementById('jobNoteInput');
+  const text = (el && el.value || '').trim();
+  const t = TICKETS.find(x=>x.ticketId===ticketId);
+  if(!t || !text) return;
+  if(!loadSettings().sheetsUrl){ showToast('Add your Apps Script URL under Sheets Settings first'); return; }
+  jobPost({...jobBasePayload(t), action:'jobUpload', files:[], note: text});
+  t.job = t.job || {photos:[], documents:[], reports:[], log:[]};
+  t.job.log = (t.job.log||[]).concat([{when:new Date().toISOString(), type:'Note', by: loadSettings().userName||'', note:text}]);
+  saveTickets(TICKETS);
+  el.value = '';
+  jobRerender(ticketId);
+  setTimeout(()=>jobFetch(ticketId), 6000);
+}
+function jobBuildReport(ticketId){
+  const t = TICKETS.find(x=>x.ticketId===ticketId);
+  if(!t) return;
+  if(!loadSettings().sheetsUrl){ showToast('Add your Apps Script URL under Sheets Settings first'); return; }
+  delete JOB_ERRORS[ticketId];
+  jobPost({...jobBasePayload(t), action:'jobReport', report: jobReportPayload(t)});
+  JOB_AWAIT_REPORT[ticketId] = Date.now();
+  jobRerender(ticketId);
+  jobScheduleRefresh(ticketId, [10000, 25000, 45000, 75000]);
+  showToast('Building the completion report — usually under a minute');
+}
+
+/* ----- shared pieces of the job file UI ----- */
+function jobPhotoGridHtml(t, editable){
+  const photos = jobPhotos(t);
+  const pend = (JOB_PENDING[t.ticketId]||[]).filter(p=>p.category!=='document');
+  const comp = photos.filter(p=>p.category==='completion'), prog = photos.filter(p=>p.category!=='completion');
+  const thumb = p=>`<a class="job-thumb${p.category==='completion'?' done':''}" href="${escAttr(p.url)}" target="_blank" rel="noopener"><img src="${driveThumb(p.id,400)}" loading="lazy" alt="${escAttr(p.name)}"><span class="tag">${p.category==='completion'?'Completion':'Progress'}</span></a>`;
+  const pendThumb = p=>`<div class="job-thumb pending${p.status==='failed'?' failed':''}"><img src="${p.thumb}" alt=""><span class="tag">${p.status==='failed'?'Not confirmed':'Uploading…'}</span></div>`;
+  const failed = pend.filter(p=>p.status==='failed');
+  let html = '';
+  html += `<div class="job-sub">Completion Photos (${comp.length})</div>`;
+  html += (comp.length || pend.some(p=>p.category==='completion'))
+    ? `<div class="job-thumbs">${comp.map(thumb).join('')}${pend.filter(p=>p.category==='completion').map(pendThumb).join('')}</div>`
+    : `<div class="small-note" style="margin-top:0;">${t.status==='completed' ? 'No completion photo on file yet.' : 'Added when the locate is marked complete.'}</div>`;
+  html += `<div class="job-sub">Progress Photos (${prog.length})</div>`;
+  html += (prog.length || pend.some(p=>p.category==='progress'))
+    ? `<div class="job-thumbs">${prog.map(thumb).join('')}${pend.filter(p=>p.category==='progress').map(pendThumb).join('')}</div>`
+    : `<div class="small-note" style="margin-top:0;">None yet.</div>`;
+  if(editable && failed.length){
+    html += failed.map(p=>`<div class="job-row"><span class="name">${esc(p.name)} wasn't confirmed in Drive</span><span class="links"><a href="#" onclick="jobRetry('${t.ticketId}','${escAttr(p.name)}');return false;">Retry</a> &nbsp;|&nbsp; <a href="#" onclick="jobDiscard('${t.ticketId}','${escAttr(p.name)}');return false;">Discard</a></span></div>`).join('');
+  }
+  return html;
+}
+function jobDocsHtml(t, editable){
+  const docs = (t.job && t.job.documents) || [];
+  const pend = (JOB_PENDING[t.ticketId]||[]).filter(p=>p.category==='document');
+  let html = `<div class="job-sub">Documents (${docs.length})</div>`;
+  if(!docs.length && !pend.length) return html + `<div class="small-note" style="margin-top:0;">None yet.</div>`;
+  html += docs.map(d=>`<div class="job-row"><span class="name">📄 ${esc(d.name)}</span><span class="links"><a href="${escAttr(d.url)}" target="_blank" rel="noopener">View</a> &nbsp;|&nbsp; <a href="${driveDownloadById(d.id)}">Download</a></span></div>`).join('');
+  html += pend.map(p=>`<div class="job-row"><span class="name">📄 ${esc(p.file.note||p.name)}</span><span class="links">${p.status==='failed' && editable
+    ? `<a href="#" onclick="jobRetry('${t.ticketId}','${escAttr(p.name)}');return false;">Retry</a> &nbsp;|&nbsp; <a href="#" onclick="jobDiscard('${t.ticketId}','${escAttr(p.name)}');return false;">Discard</a>`
+    : (p.status==='failed' ? 'Not confirmed' : 'Uploading…')}</span></div>`).join('');
+  return html;
+}
+function jobReportLinkHtml(t, editable){
+  const reports = (t.job && t.job.reports) || [];
+  const rep = reports[reports.length-1];
+  const building = !!JOB_AWAIT_REPORT[t.ticketId];
+  let html = `<div class="job-sub">Completion Report</div>`;
+  if(rep){
+    html += `<div class="job-row"><span class="name">📑 ${esc(rep.name)}<br><span class="job-when">Updated ${jobFmtWhen(rep.updated)}</span></span><span class="links"><a href="${escAttr(rep.url)}" target="_blank" rel="noopener">View</a> &nbsp;|&nbsp; <a href="${driveDownloadById(rep.id)}">Download</a></span></div>`;
+  } else {
+    html += `<div class="small-note" style="margin-top:0;">${building ? 'Building the report… usually under a minute.' : (t.status==='completed' ? 'No report yet.' : 'Built automatically when the locate is marked complete.')}</div>`;
+  }
+  if(editable && t.status==='completed'){
+    html += `<div class="row-btns" style="margin-top:8px;"><button class="btn btn-ghost" ${building?'disabled':''} onclick="jobBuildReport('${t.ticketId}')">${building ? 'Building…' : (rep ? 'Rebuild Report' : 'Build Report')}</button></div>`;
+  }
+  return html;
+}
+function jobTimelineHtml(t, max){
+  const log = ((t.job && t.job.log) || []).slice().reverse().slice(0, max||25);
+  let html = `<div class="job-sub">Timeline</div>`;
+  if(!log.length) return html + `<div class="small-note" style="margin-top:0;">Nothing logged yet.</div>`;
+  return html + '<div class="job-log">' + log.map(x=>`<div><span class="job-when">${jobFmtWhen(x.when)}</span> · <b>${esc(x.type)}</b>${x.by ? ' · '+esc(x.by) : ''}${x.note ? '<br>'+esc(x.note) : (x.fileName && x.fileUrl ? `<br><a href="${escAttr(x.fileUrl)}" target="_blank" rel="noopener">${esc(x.fileName)}</a>` : '')}</div>`).join('') + '</div>';
+}
+function jobStatusLineHtml(t){
+  const j = t.job || {};
+  const bits = [];
+  if(JOB_LOADING[t.ticketId]) bits.push('Loading folder…');
+  else if(JOB_ERRORS[t.ticketId]) bits.push('<span style="color:#c0392b;">'+esc(JOB_ERRORS[t.ticketId])+'</span>');
+  else if(j.fetchedAt) bits.push('Checked '+jobFmtWhen(j.fetchedAt));
+  return `<div class="small-note" style="margin-top:4px;">Drive folder: <b>Locate Incidents / ${esc(jobKey(t))}</b>${j.exists===false ? ' (created on first upload)' : ''}${bits.length ? ' · '+bits.join(' · ') : ''}</div>`;
+}
+function jobSetupNoteHtml(){
+  if(!loadSettings().sheetsUrl) return '<div class="small-note">Add your Apps Script URL under Sheets Settings to use incident folders.</div>';
+  if(JOB_SERVER_MISSING) return '<div class="small-note" style="color:#c0392b;">The Drive job-folder update (JobFolders.gs) isn’t installed in Apps Script yet. Once it’s added and redeployed, photos, documents and reports show up here.</div>';
+  return '';
+}
+
+// Editable job file, shown inside the ticket detail popup.
+function jobFileInnerHtml(t){
+  const setup = jobSetupNoteHtml();
+  if(setup) return setup;
+  const id = t.ticketId, j = t.job || {};
+  return `
+    <div class="row-btns">
+      ${j.folderUrl ? `<a class="btn btn-ghost" href="${escAttr(j.folderUrl)}" target="_blank" rel="noopener" style="text-decoration:none;">📁 Open Folder</a>` : ''}
+      <button class="btn btn-ghost" onclick="jobFetch('${id}')">Refresh</button>
+    </div>
+    ${jobStatusLineHtml(t)}
+    <div class="row-btns" style="margin-top:10px;">
+      <button class="btn btn-primary" onclick="document.getElementById('jobCompInput').click()">+ Completion Photo</button>
+      <button class="btn btn-cyan" onclick="document.getElementById('jobProgInput').click()">+ Progress Photo</button>
+      <button class="btn btn-ghost" onclick="document.getElementById('jobDocInput').click()">+ Document</button>
+    </div>
+    <input type="file" accept="image/*" multiple id="jobCompInput" style="display:none;" onchange="jobAddPhotos('${id}', event, 'completion')">
+    <input type="file" accept="image/*" multiple id="jobProgInput" style="display:none;" onchange="jobAddPhotos('${id}', event, 'progress')">
+    <input type="file" multiple id="jobDocInput" style="display:none;" onchange="jobAddDocuments('${id}', event)">
+    <div class="settings-row" style="margin-top:8px;">
+      <input type="text" id="jobNoteInput" placeholder="Add a progress note…" onkeydown="if(event.key==='Enter'){event.preventDefault();jobAddNote('${id}');}">
+      <button class="btn btn-cyan" onclick="jobAddNote('${id}')">Add Note</button>
+    </div>
+    ${jobPhotoGridHtml(t, true)}
+    ${jobDocsHtml(t, true)}
+    ${jobReportLinkHtml(t, true)}
+    ${jobTimelineHtml(t, 15)}`;
+}
+// Re-draws whichever job views are showing this ticket.
+function jobRerender(ticketId){
+  const t = TICKETS.find(x=>x.ticketId===ticketId);
+  if(!t) return;
+  const modalOpen = document.getElementById('detailModal').classList.contains('active');
+  const w = document.getElementById('jobFileWrap');
+  if(w && modalOpen && currentDetailId===ticketId){
+    const note = document.getElementById('jobNoteInput');
+    const draft = note ? note.value : '';
+    w.innerHTML = jobFileInnerHtml(t);
+    const n2 = document.getElementById('jobNoteInput'); if(n2 && draft) n2.value = draft;
+  }
+  const r = document.getElementById('rptJobWrap');
+  if(r && currentReportId===ticketId) r.innerHTML = reportJobHtml(t);
+  if(document.getElementById('completionSelect').value===ticketId) renderCompletionSummary();
+}
+
+/* ----- Completion tab photo picker ----- */
+function handleCompletionPhotos(event){
+  const files = [...event.target.files]; event.target.value = '';
+  files.forEach(f=>pendingCompletionFiles.push({file:f, preview: URL.createObjectURL(f)}));
+  renderCompletionPhotoPreviews();
+}
+function removeCompletionPhoto(i){
+  const p = pendingCompletionFiles[i];
+  if(p) URL.revokeObjectURL(p.preview);
+  pendingCompletionFiles.splice(i,1);
+  renderCompletionPhotoPreviews();
+}
+function clearCompletionPhotos(){
+  pendingCompletionFiles.forEach(p=>URL.revokeObjectURL(p.preview));
+  pendingCompletionFiles = [];
+  renderCompletionPhotoPreviews();
+}
+function renderCompletionPhotoPreviews(){
+  const el = document.getElementById('c_photoPreviews');
+  if(!el) return;
+  el.innerHTML = pendingCompletionFiles.map((p,i)=>`<div class="job-thumb done"><img src="${p.preview}" alt=""><span class="tag">Completion</span><button class="job-x" type="button" onclick="removeCompletionPhoto(${i})" aria-label="Remove photo">&times;</button></div>`).join('');
+}
+
+/* ---------- Search: Incident # / Ticket # / Invoice # ---------- */
+function normSearch(v){ return String(v||'').toLowerCase().replace(/[^a-z0-9]/g,''); }
+function normInvoice(v){ return normSearch(v).replace(/^inv/,''); }
+function jobSearchMatches(q){
+  const n = normSearch(q), ninv = normInvoice(q);
+  if(n.length < 2) return [];
+  const hits = [];
+  TICKETS.forEach(t=>{
+    const inc = normSearch(t.incident), tid = normSearch(t.ticketId), inv = normInvoice(t.invoiceNum);
+    let score = 0, field = '';
+    if(inc && inc===n){ score = 100; field = 'Incident #'; }
+    else if(tid && tid===n){ score = 95; field = 'Ticket #'; }
+    else if(inv && ninv && inv===ninv){ score = 90; field = 'Invoice #'; }
+    else if(inc && inc.includes(n)){ score = 60; field = 'Incident #'; }
+    else if(tid && tid.includes(n)){ score = 55; field = 'Ticket #'; }
+    else if(inv && ninv && inv.includes(ninv)){ score = 50; field = 'Invoice #'; }
+    if(score) hits.push({t, score, field});
+  });
+  return hits.sort((a,b)=>b.score-a.score || String(b.t.updatedAt||'').localeCompare(String(a.t.updatedAt||''))).slice(0, 25);
+}
+function runJobSearch(live){
+  const q = document.getElementById('jobSearchInput').value.trim();
+  const out = document.getElementById('jobSearchResults');
+  if(!q){ out.innerHTML = ''; return; }
+  const hits = jobSearchMatches(q);
+  if(!hits.length){
+    out.innerHTML = live && normSearch(q).length < 2 ? '' :
+      `<div class="small-note" style="margin-top:10px;">No locate matches “${esc(q)}”. If it was entered on another device, tap Sync Now and search again.</div>
+       <div class="row-btns"><button class="btn btn-cyan" onclick="syncNow()">Sync Now</button></div>`;
+    return;
+  }
+  // A submitted search with one exact hit goes straight to the report.
+  if(!live && hits[0].score >= 90 && (hits.length===1 || hits[1].score < 90)){
+    out.innerHTML = '';
+    openJobReport(hits[0].t.ticketId);
+    return;
+  }
+  out.innerHTML = hits.map(({t, field})=>`
+    <button class="search-hit" onclick="openJobReport('${t.ticketId}')">
+      <div class="top"><span>${esc(t.incident) ? 'Incident '+esc(t.incident) : esc(t.ticketId)}</span><span class="badge ${t.status==='open'?'badge-open':'badge-done'}">${esc(t.status)}</span></div>
+      <div class="meta">${esc(t.addrNum)} ${esc(t.street)} · ${esc(t.ticketId)}${t.invoiceNum ? ' · '+esc(t.invoiceNum) : ''} · matched ${field}</div>
+    </button>`).join('');
+}
+function openJobReport(ticketId){
+  const t = TICKETS.find(x=>x.ticketId===ticketId);
+  if(!t) return;
+  currentReportId = ticketId;
+  goToTab('search');
+  const wrap = document.getElementById('jobReportWrap');
+  const kv = rows => '<div class="rpt-kv">' + rows.filter(r=>r[1] && String(r[1]).trim() && String(r[1]).trim()!=='—')
+    .map(r=>`<div>${r[0]}</div><div>${r[2] ? r[1] : esc(r[1])}</div>`).join('') + '</div>';
+  const addr = ((t.addrNum||'')+' '+(t.street||'')).trim();
+  const coords = parseLatLng(t.latlng);
+  const gmaps = coords ? `https://www.google.com/maps/search/?api=1&query=${coords.lat},${coords.lng}`
+    : (addr ? 'https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(addr+', Arlington, TX') : '');
+  const siteMaps = [1,2,3,4].map(s=>t[siteMapSlotFieldKey(s,'local')] || t[siteMapSlotFieldKey(s,'url')]).filter(u=>u && !/^ERROR/.test(u));
+  wrap.innerHTML = `
+    <div class="card">
+      <div class="rpt-head">
+        <div>
+          <div class="inc">${t.incident ? 'Incident '+esc(t.incident) : esc(t.ticketId)}</div>
+          <div class="addr">${esc(addr) || esc(t.approxAddr) || '—'}</div>
+        </div>
+        <div><span class="badge ${t.status==='open'?'badge-open':'badge-done'}">${esc(t.status)}</span>${t.emergency==='Yes' ? ' <span class="badge badge-emergency">EMERGENCY</span>' : ''}</div>
+      </div>
+      <div class="rpt-ids"><span>Ticket <b>${esc(t.ticketId)}</b></span>${t.invoiceNum ? `<span>Invoice <b>${esc(t.invoiceNum)}</b></span>` : ''}${t.permitNum ? `<span>Permit <b>${esc(t.permitNum)}</b></span>` : ''}</div>
+      <div class="row-btns" style="margin-top:12px;">
+        <button class="btn btn-primary" onclick="exportTicketPDF('${t.ticketId}')">Print / Save PDF</button>
+        <button class="btn btn-ghost" onclick="openDetail('${t.ticketId}')">Edit / Add Files</button>
+        <button class="btn btn-ghost" onclick="openSmsForTicket('${t.ticketId}')">Text</button>
+      </div>
+
+      <div class="job-sub">Locate Details</div>
+      ${kv([
+        ['Description', t.description], ['Issued By', t.issuedBy], ['Contact Email', t.contactEmail],
+        ['Permit', ((t.permit||'')+' '+(t.permitNum||'')).trim()], ['OneView ID', t.oneview],
+        ['Approx. Address', t.approxAddr], ['Lat/Lng', t.latlng],
+        ['City Received', fmt(t.cityReceived)], ['We Received', fmt(t.weReceived)], ['Created By', t.createdBy]
+      ])}
+      ${t.status==='completed' ? `<div class="job-sub">Completion</div>${kv([
+        ['Completed By', t.completedBy], ['Completed At', fmt(t.completedAt)],
+        ['Time To Complete', t.duration ? t.duration+' hrs' : ''], ['Footage Traced', t.footage ? t.footage+' ft' : ''],
+        ['Invoice #', t.invoiceNum],
+        ['Invoice PDF', t.invoicePdfUrl ? `<a href="${escAttr(t.invoicePdfUrl)}" target="_blank" rel="noopener">View</a>` : '', true],
+        ['Notes', t.notes]
+      ])}` : ''}
+
+      <div class="job-sub">Job Site</div>
+      ${coords ? '<div id="rptMiniMap" class="rpt-minimap"></div>' : '<div class="small-note" style="margin-top:0;">No coordinates on this ticket.</div>'}
+      ${gmaps ? `<div class="row-btns" style="margin-top:8px;"><a class="btn btn-ghost" href="${gmaps}" target="_blank" rel="noopener" style="text-decoration:none;">Open in Google Maps</a></div>` : ''}
+      ${siteMaps.length ? `<div class="job-sub">Site Map${siteMaps.length>1?'s':''}</div>` + siteMaps.map(u=>`<a href="${escAttr(u.startsWith('data:') ? '#' : u)}" ${u.startsWith('data:') ? 'onclick="return false;"' : 'target="_blank" rel="noopener"'}><img class="rpt-sitemap" src="${escAttr(u)}" alt="Site map"></a>`).join('') : ''}
+
+      <div id="rptJobWrap">${reportJobHtml(t)}</div>
+    </div>`;
+  if(coords) setTimeout(()=>renderReportMiniMap(t, coords), 30);
+  wrap.scrollIntoView({behavior:'smooth', block:'start'});
+  jobFetch(ticketId);
+}
+function reportJobHtml(t){
+  const setup = jobSetupNoteHtml();
+  const j = t.job || {};
+  if(setup) return `<div class="job-sub">Photos & Documents</div>${setup}`;
+  return `
+    ${jobPhotoGridHtml(t, false)}
+    ${jobDocsHtml(t, false)}
+    ${jobReportLinkHtml(t, false)}
+    <div class="row-btns" style="margin-top:10px;">
+      ${j.folderUrl ? `<a class="btn btn-ghost" href="${escAttr(j.folderUrl)}" target="_blank" rel="noopener" style="text-decoration:none;">📁 Open Folder</a>` : ''}
+      <button class="btn btn-ghost" onclick="jobFetch('${t.ticketId}')">Refresh</button>
+    </div>
+    ${jobStatusLineHtml(t)}
+    ${jobTimelineHtml(t, 40)}`;
+}
+function renderReportMiniMap(t, coords){
+  const el = document.getElementById('rptMiniMap');
+  if(!el) return;
+  if(typeof L === 'undefined'){
+    el.outerHTML = '<div class="small-note" style="margin-top:0;">Map couldn’t load (no connection to the map service) — use Open in Google Maps.</div>';
+    return;
+  }
+  try{
+    if(rptMiniMap){ rptMiniMap.remove(); rptMiniMap = null; }
+    rptMiniMap = L.map(el, {scrollWheelZoom:false}).setView([coords.lat, coords.lng], 18);
+    const street = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {attribution:'&copy; OpenStreetMap contributors', maxZoom:19});
+    const sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', {attribution:'Tiles &copy; Esri', maxZoom:19});
+    sat.addTo(rptMiniMap);
+    L.control.layers({'Satellite': sat, 'Street': street}).addTo(rptMiniMap);
+    L.circleMarker([coords.lat, coords.lng], {radius:10, color:'#fff', weight:3, fillColor: markerColor(t), fillOpacity:1}).addTo(rptMiniMap)
+      .bindPopup(esc(((t.addrNum||'')+' '+(t.street||'')).trim() || t.ticketId));
+  }catch(e){ logDebug('Report mini map failed: '+e.message); }
+}
+// Deep link: locates.fiber911.com/#search=3012345 opens that job's report.
+function openSearchFromHash(){
+  const m = location.hash.match(/^#search=(.+)$/);
+  if(!m) return;
+  const q = decodeURIComponent(m[1]);
+  document.getElementById('jobSearchInput').value = q;
+  goToTab('search');
+  runJobSearch(false);
+}
+window.addEventListener('hashchange', openSearchFromHash);
 
 /* ---------- Completed Log Table ---------- */
 function renderDoneTable(){
@@ -2217,7 +2932,14 @@ function toggleSettings(){
   box.style.display = box.style.display==='none' ? 'block':'none';
   document.getElementById('sheetsUrl').value = loadSettings().sheetsUrl || '';
   document.getElementById('userName').value = loadSettings().userName || '';
+  document.getElementById('appKey').value = loadSettings().appKey || '';
+  applySignedInUi();
   renderContactsList();
+}
+function saveAppKey(){
+  const key = document.getElementById('appKey').value.trim();
+  saveSettings({...loadSettings(), appKey: key});
+  showToast(key ? 'App key saved — tap Sync Now' : 'App key cleared');
 }
 function saveUserName(){
   const name = document.getElementById('userName').value.trim();
@@ -2312,6 +3034,7 @@ function pullFromSheets(){
       return r.json();
     })
     .then(data=>{
+      if(data && data.ok===false && data.error) throw new Error(data.error==='unauthorized' ? 'App key missing or wrong — check Sheets Settings' : data.error);
       const remoteTickets = (data.tickets || []).map(rowToTicket).filter(t=>t.ticketId);
       logDebug('pullFromSheets got '+remoteTickets.length+' tickets');
       const pushedMap = loadPushed();
@@ -3070,7 +3793,11 @@ function smsCopy(){
 /* ---------- Admin-only features ---------- */
 // No logins in this app, so admin access is unlocked per device with the
 // admin PIN and remembered in this device's settings.
-function isAdminDevice(){ return loadSettings().adminUnlocked === true; }
+// Signed-in admins (via the Cloudflare Access login) get admin automatically;
+// the PIN unlock still works on devices that aren't behind the login.
+const ADMIN_EMAILS = ['jcarlson@fiber911.com'];
+function isAdminEmail(){ const e = (loadSettings().accessEmail||'').toLowerCase(); return !!e && ADMIN_EMAILS.includes(e); }
+function isAdminDevice(){ return loadSettings().adminUnlocked === true || isAdminEmail(); }
 function applyAdminVisibility(){
   const admin = isAdminDevice();
   const tab = document.getElementById('dashTabBtn');
@@ -3084,6 +3811,7 @@ function applyAdminVisibility(){
     : 'The Dashboard tab only appears on devices unlocked with the admin PIN.';
 }
 function toggleAdminDevice(){
+  if(isAdminEmail()){ showToast('You\u2019re signed in as an admin — admin stays on for your account'); return; }
   if(isAdminDevice()){
     saveSettings({...loadSettings(), adminUnlocked: false});
     applyAdminVisibility();
@@ -3100,6 +3828,7 @@ function toggleAdminDevice(){
 
 /* ---------- Init ---------- */
 applyAdminVisibility();
+loadSignedInUser();
 renderIntakeSiteMapSlots();
 renderActiveTable();
 renderDoneTable();
@@ -3113,8 +3842,9 @@ if(!loadSettings().userName){
 // If this device already has a Sheets URL saved, quietly pull the latest on load
 // so it opens with everyone else's changes already visible.
 if(loadSettings().sheetsUrl){
-  pullFromSheets().then(updateLastSyncedDisplay).catch(()=>{});
+  pullFromSheets().then(()=>{ updateLastSyncedDisplay(); openSearchFromHash(); }).catch(()=>{});
 }
+openSearchFromHash();
 </script>
 </body>
 </html>
