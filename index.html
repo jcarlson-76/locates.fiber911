@@ -197,6 +197,9 @@
   .sms-contact{display:flex;align-items:center;gap:10px;padding:9px 4px;border-bottom:1px solid var(--border);font-size:14px;cursor:pointer;}
   .sms-contact input{width:20px;height:20px;flex:none;}
   .sms-contact .ph{margin-left:auto;font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--text-mute);}
+  .share-modes{display:flex;gap:6px;margin:0 0 12px;}
+  .share-modes button{flex:1;}
+  .share-modes button.on{background:var(--navy);color:#fff;border-color:var(--navy);}
   .contact-row{display:flex;align-items:center;gap:10px;padding:7px 0;border-bottom:1px solid var(--border);font-size:13.5px;}
   .contact-row .ph{font-family:'JetBrains Mono',monospace;font-size:12px;color:var(--text-mute);}
   .contact-row button{margin-left:auto;min-height:30px;padding:0 10px;font-size:12px;}
@@ -399,6 +402,14 @@
           <button class="btn btn-cyan" onclick="addContactFromSettings()">Add</button>
         </div>
         <div class="small-note">People you can text tickets and routes to. Saved on this device.</div>
+        <label style="margin-top:14px;">Email Contacts</label>
+        <div id="emailContactsList"></div>
+        <div class="settings-row" style="margin-top:8px;">
+          <input type="text" id="emailContactName" placeholder="Name e.g. Kenna" style="min-width:140px;">
+          <input type="text" inputmode="email" autocomplete="off" id="emailContactAddr" placeholder="name@company.com" style="min-width:150px;">
+          <button class="btn btn-cyan" onclick="addEmailContactFromSettings()">Add</button>
+        </div>
+        <div class="small-note">People you can email tickets, reports and routes to. Saved on this device.</div>
         <label style="margin-top:14px;">Admin</label>
         <div class="settings-row">
           <button class="btn btn-ghost" id="adminToggleBtn" onclick="toggleAdminDevice()">Unlock Admin</button>
@@ -483,10 +494,10 @@
 
       <div class="field full">
         <label>Completion Photos <span style="color:var(--cyan);">· required</span></label>
-        <button class="btn btn-cyan" type="button" onclick="document.getElementById('c_photos').click()">+ Add Completion Photo</button>
-        <input type="file" accept="image/*" multiple id="c_photos" style="display:none;" onchange="handleCompletionPhotos(event)">
+        <button class="btn btn-cyan" type="button" onclick="document.getElementById('c_photos').click()">📷 Take Completion Photo</button>
+        <input type="file" accept="image/*" capture="environment" id="c_photos" style="display:none;" onchange="handleCompletionPhotos(event)">
         <div id="c_photoPreviews" class="job-thumbs"></div>
-        <div class="small-note" id="c_photoNote">At least one photo of the finished locate. Each photo is stamped with the incident #, time and GPS, saved to the incident's folder in Drive, and put in the completion report.</div>
+        <div class="small-note" id="c_photoNote">At least one photo of the finished locate, taken with the camera on site (photos from the library aren't accepted). Each photo is stamped with the incident #, time and GPS, saved to the incident's folder in Drive, and put in the completion report.</div>
       </div>
 
       <div class="row-btns">
@@ -685,20 +696,41 @@
 <div class="modal-bg" id="smsModal">
   <div class="modal">
     <button class="modal-close" onclick="closeSmsModal()">&times;</button>
-    <h2 style="margin-bottom:4px;color:var(--navy);" id="smsTitle">Text</h2>
-    <div class="small-note" style="margin:0 0 12px;">Opens your phone's Messages app with this text filled in. Review it there and tap Send.</div>
-    <label>Send to</label>
-    <div id="smsContactList" style="margin-bottom:10px;"></div>
-    <div class="settings-row" style="margin-bottom:6px;">
-      <input type="text" id="smsNewName" placeholder="Name" style="min-width:100px;">
-      <input type="tel" id="smsNewPhone" placeholder="Mobile # e.g. 817-555-0123" style="min-width:150px;">
-      <button class="btn btn-ghost" onclick="smsAddFromModal()">Add</button>
+    <h2 style="margin-bottom:10px;color:var(--navy);" id="smsTitle">Share</h2>
+    <div class="share-modes">
+      <button class="btn btn-ghost" id="shareModeSms" onclick="setShareMode('sms')">💬 Text</button>
+      <button class="btn btn-ghost" id="shareModeEmail" onclick="setShareMode('email')">✉️ Email</button>
     </div>
-    <div class="small-note" style="margin-bottom:14px;">New numbers are saved to your contact list on this device.</div>
+    <div class="small-note" style="margin:0 0 12px;" id="shareHint"></div>
+
+    <div id="shareSmsPart">
+      <label>Send to</label>
+      <div id="smsContactList" style="margin-bottom:10px;"></div>
+      <div class="settings-row" style="margin-bottom:6px;">
+        <input type="text" id="smsNewName" placeholder="Name" style="min-width:100px;">
+        <input type="tel" id="smsNewPhone" placeholder="Mobile # e.g. 817-555-0123" style="min-width:150px;">
+        <button class="btn btn-ghost" onclick="smsAddFromModal()">Add</button>
+      </div>
+      <div class="small-note" style="margin-bottom:14px;">New numbers are saved to your contact list on this device.</div>
+    </div>
+
+    <div id="shareEmailPart" style="display:none;">
+      <label>Send to</label>
+      <div id="emailContactList" style="margin-bottom:10px;"></div>
+      <div class="settings-row" style="margin-bottom:6px;">
+        <input type="text" id="emailNewName" placeholder="Name" style="min-width:100px;">
+        <input type="text" inputmode="email" autocomplete="off" id="emailNewAddr" placeholder="name@company.com" style="min-width:150px;">
+        <button class="btn btn-ghost" onclick="emailAddFromModal()">Add</button>
+      </div>
+      <div class="small-note" style="margin-bottom:14px;">New addresses are saved to your email contacts on this device.</div>
+      <label>Subject</label>
+      <input type="text" id="emailSubject" style="margin-bottom:12px;">
+    </div>
+
     <label>Message (you can edit it)</label>
-    <textarea id="smsBody"></textarea>
+    <textarea id="smsBody" style="min-height:180px;"></textarea>
     <div class="row-btns" style="margin-top:10px;">
-      <button class="btn btn-cyan" style="flex:1;" onclick="smsSend()">Open in Messages</button>
+      <button class="btn btn-cyan" style="flex:1;" id="shareSendBtn" onclick="shareSend()">Open in Messages</button>
       <button class="btn btn-ghost" onclick="smsCopy()">Copy Text</button>
     </div>
   </div>
@@ -878,12 +910,20 @@ document.querySelectorAll('nav.tabs button').forEach(btn=>{
 });
 
 /* ---------- Ticket ID generation ---------- */
+// The next number is one past the HIGHEST number used today — counting
+// deleted tickets too — so a ticket # is never handed out twice. (Counting
+// today's tickets re-issued a deleted ticket's number, and the sync then
+// removed the new ticket as if it were the deleted one.)
 function nextTicketId(){
   const today = new Date();
   const ymd = today.getFullYear().toString() + String(today.getMonth()+1).padStart(2,'0') + String(today.getDate()).padStart(2,'0');
-  const todays = TICKETS.filter(t=>t.ticketId && t.ticketId.includes(ymd));
-  const seq = String(todays.length+1).padStart(3,'0');
-  return 'FT-'+ymd+'-'+seq;
+  const re = new RegExp('^FT-'+ymd+'-(\\d+)');
+  let max = 0;
+  TICKETS.map(t=>t.ticketId).concat(Object.keys(loadDeletions())).forEach(id=>{
+    const m = re.exec(id||'');
+    if(m) max = Math.max(max, parseInt(m[1],10));
+  });
+  return 'FT-'+ymd+'-'+String(max+1).padStart(3,'0');
 }
 function updateTicketPreview(){
   const emergency = document.getElementById('f_emergency').checked;
@@ -1279,6 +1319,7 @@ async function saveNewTicket(){
     ticket[siteMapSlotFieldKey(slot,'local')] = local;
     ticket[siteMapSlotFieldKey(slot,'url')] = url;
   });
+  { const dm = loadDeletions(); if(dm[ticket.ticketId]){ delete dm[ticket.ticketId]; saveDeletions(dm); } }
   TICKETS.push(ticket);
   saveTickets(TICKETS);
   clearIntakeForm();
@@ -1623,8 +1664,10 @@ function openDetail(id){
           <div><span class="k">Notes:</span> ${esc(t.notes)||'—'}</div>
         </div>` : ''}
     </div>
+    ${isAdminDevice() ? `<div class="row-btns" style="margin-bottom:10px;"><button class="btn btn-primary btn-block" onclick="openTicketEditor('${t.ticketId}')">✏️ Edit Ticket (Admin)</button></div>` : ''}
     <div class="row-btns" style="margin-bottom:14px;">
-      <button class="btn btn-cyan btn-block" onclick="openSmsForTicket('${t.ticketId}')">Text Ticket</button>
+      <button class="btn btn-cyan btn-block" onclick="openSmsForTicket('${t.ticketId}')">💬 Text Ticket</button>
+      <button class="btn btn-cyan btn-block" onclick="openEmailForTicket('${t.ticketId}')">✉️ Email Ticket</button>
       <button class="btn btn-ghost btn-block" onclick="exportTicketPDF('${t.ticketId}')">Export / Print PDF</button>
       ${t.status==='completed' ? `<button class="btn btn-primary btn-block" onclick="generateInvoicePDF('${t.ticketId}')">Generate Invoice</button>` : ''}
     </div>
@@ -1725,7 +1768,8 @@ function renderRouteModal(){
     ${missing.length?`<div class="small-note" style="color:#c0392b;margin-bottom:8px;">${missing.length} stop(s) have no map coordinates and were placed last.</div>`:''}
     ${rows}
     <div class="row-btns" style="margin-top:14px;">
-      <button class="btn btn-primary" onclick="openSmsForRoute()">Text Route</button>
+      <button class="btn btn-primary" onclick="openSmsForRoute()">💬 Text Route</button>
+      <button class="btn btn-primary" onclick="openEmailForRoute()">✉️ Email Route</button>
       <button class="btn btn-gold" onclick="window.open(googleRouteUrl(currentRouteOrder),'_blank')">Open in Google Maps</button>
       <button class="btn btn-cyan" onclick="reverseRoute()">Reverse</button>
       <button class="btn btn-ghost" onclick="copyRouteLink()">Copy Link</button>
@@ -1751,6 +1795,79 @@ function printRoute(){
 }
 
 function closeModal(){ document.getElementById('detailModal').classList.remove('active'); }
+
+/* ---------- Admin: edit a ticket ---------- */
+// Every field except the Ticket # (the sync key) can be corrected here.
+// Saving stamps a new Updated At, so the change wins on every device's next
+// sync, and the edit is written to the job timeline with what changed.
+const EDIT_FIELDS = [
+  ['incident','Incident #','text'], ['issuedBy','Issued By','text'], ['contactEmail','Contact Email','text'],
+  ['addrNum','Address #','text'], ['street','Street','text'], ['approxAddr','Approx. Address','text'],
+  ['permit','Permit','permit'], ['permitNum','Permit #','text'], ['oneview','OneView ID','text'],
+  ['latlng','Lat/Lng','text'], ['description','Description','textarea'],
+  ['cityReceived','City Received','datetime-local'], ['weReceived','We Received','datetime-local']
+];
+const EDIT_DONE_FIELDS = [
+  ['completedBy','Completed By','text'], ['completedAt','Completed At','datetime-local'],
+  ['duration','Time to Complete (hrs)','text'], ['footage','Footage Traced','text'],
+  ['invoiceNum','Invoice #','text'], ['notes','Notes','textarea']
+];
+function editFieldHtml([key,label,type], t){
+  const v = t[key] == null ? '' : String(t[key]);
+  const id = 'ed_'+key;
+  if(type==='textarea') return `<div class="field full"><label>${label}</label><textarea id="${id}">${esc(v)}</textarea></div>`;
+  if(type==='permit') return `<div class="field"><label>${label}</label><select id="${id}">${['','Yes','No'].map(o=>`<option value="${o}" ${o===v?'selected':''}>${o||'—'}</option>`).join('')}</select></div>`;
+  const dv = type==='datetime-local' ? v.slice(0,16) : v;
+  return `<div class="field"><label>${label}</label><input type="${type}" id="${id}" value="${escAttr(dv)}"></div>`;
+}
+function openTicketEditor(id){
+  if(!isAdminDevice()){ showToast('Only admins can edit tickets'); return; }
+  const t = TICKETS.find(x=>x.ticketId===id);
+  if(!t) return;
+  document.getElementById('detailContent').innerHTML = `
+    <h2 style="margin-bottom:4px;color:var(--navy);">Edit ${esc(t.ticketId)}</h2>
+    <div class="small-note" style="margin:0 0 12px;">The ticket # can't change (it links the ticket to the sheet). Changing the incident # starts a new Drive folder; files already saved stay in the old one.</div>
+    <div class="grid">${EDIT_FIELDS.map(f=>editFieldHtml(f,t)).join('')}</div>
+    <div class="field" style="margin-top:10px;"><label>Status</label>
+      <select id="ed_status"><option value="open" ${t.status==='open'?'selected':''}>Open</option><option value="completed" ${t.status==='completed'?'selected':''}>Completed</option></select>
+    </div>
+    ${t.status==='completed' ? `<div class="job-sub">Completion</div><div class="grid">${EDIT_DONE_FIELDS.map(f=>editFieldHtml(f,t)).join('')}</div>` : ''}
+    <div class="row-btns" style="margin-top:14px;">
+      <button class="btn btn-primary btn-block" onclick="saveTicketEdits('${t.ticketId}')">Save Changes</button>
+      <button class="btn btn-ghost btn-block" onclick="openDetail('${t.ticketId}')">Cancel</button>
+    </div>`;
+  document.getElementById('detailModal').classList.add('active');
+}
+function saveTicketEdits(id){
+  if(!isAdminDevice()){ showToast('Only admins can edit tickets'); return; }
+  const t = TICKETS.find(x=>x.ticketId===id);
+  if(!t) return;
+  const fields = EDIT_FIELDS.concat(t.status==='completed' ? EDIT_DONE_FIELDS : []);
+  const changes = [];
+  fields.forEach(([key,label])=>{
+    const el = document.getElementById('ed_'+key);
+    if(!el) return;
+    const nv = el.value.trim(), ov = t[key] == null ? '' : String(t[key]);
+    if(nv !== ov.trim()){ changes.push(label+': '+(ov||'—')+' → '+(nv||'—')); t[key] = nv; }
+  });
+  const ns = document.getElementById('ed_status').value;
+  if(ns !== t.status){
+    changes.push('Status: '+t.status+' → '+ns);
+    t.status = ns;
+    if(ns==='completed' && !t.completedAt) t.completedAt = toLocalInputValue(new Date());
+  }
+  if(!changes.length){ showToast('No changes'); openDetail(id); return; }
+  t.updatedAt = new Date().toISOString();
+  saveTickets(TICKETS);
+  pushTicketToSheets(t);
+  jobPost({...jobBasePayload(t), action:'jobUpload', files:[], note:'Edited by admin — '+changes.join('; ')});
+  updateCounts(); renderActiveTable(); renderDoneTable(); populateCompletionSelect();
+  if(cityMap) renderMapMarkers();
+  try{ warnDuplicateIncidents(); checkIncidentField(); }catch(e){}
+  if(currentReportId===id) openJobReport(id);
+  openDetail(id);
+  showToast('Ticket '+id+' updated ('+changes.length+' change'+(changes.length>1?'s':'')+')');
+}
 function toggleEmergency(ticketId){
   const t = TICKETS.find(x=>x.ticketId===ticketId);
   if(!t) return;
@@ -2430,7 +2547,8 @@ function jobDiscard(ticketId, name){
 }
 
 async function jobAddPhotos(ticketId, event, category){
-  const files = [...event.target.files]; event.target.value = '';
+  let files = [...event.target.files]; event.target.value = '';
+  if(category==='completion') files = freshCameraPhotos(files);
   const t = TICKETS.find(x=>x.ticketId===ticketId);
   if(!t || !files.length) return;
   if(!loadSettings().sheetsUrl){ showToast('Add your Apps Script URL under Sheets Settings first'); return; }
@@ -2582,11 +2700,11 @@ function jobFileInnerHtml(t){
     </div>
     ${jobStatusLineHtml(t)}
     <div class="row-btns" style="margin-top:10px;">
-      <button class="btn btn-primary" onclick="document.getElementById('jobCompInput').click()">+ Completion Photo</button>
+      <button class="btn btn-primary" onclick="document.getElementById('jobCompInput').click()">📷 Completion Photo</button>
       <button class="btn btn-cyan" onclick="document.getElementById('jobProgInput').click()">+ Progress Photo</button>
       <button class="btn btn-ghost" onclick="document.getElementById('jobDocInput').click()">+ Document</button>
     </div>
-    <input type="file" accept="image/*" multiple id="jobCompInput" style="display:none;" onchange="jobAddPhotos('${id}', event, 'completion')">
+    <input type="file" accept="image/*" capture="environment" id="jobCompInput" style="display:none;" onchange="jobAddPhotos('${id}', event, 'completion')">
     <input type="file" accept="image/*" multiple id="jobProgInput" style="display:none;" onchange="jobAddPhotos('${id}', event, 'progress')">
     <input type="file" multiple id="jobDocInput" style="display:none;" onchange="jobAddDocuments('${id}', event)">
     <div class="settings-row" style="margin-top:8px;">
@@ -2616,8 +2734,22 @@ function jobRerender(ticketId){
 }
 
 /* ----- Completion tab photo picker ----- */
+// Completion photos must come straight from the camera. The inputs ask the
+// phone to open the camera (capture="environment"); this is the backstop for
+// phones/browsers that still offer the library: a photo just taken has a file
+// time of "now", while a library photo carries the time it was originally saved.
+const CAMERA_FRESH_MS = 15*60*1000;
+function freshCameraPhotos(files){
+  const now = Date.now();
+  const ok = files.filter(f=>f.lastModified && Math.abs(now - f.lastModified) <= CAMERA_FRESH_MS);
+  if(ok.length < files.length){
+    showToast(files.length===1 ? 'Completion photos must be taken with the camera now — library photos aren\u2019t accepted'
+                               : (files.length-ok.length)+' photo(s) skipped — completion photos must be taken with the camera now');
+  }
+  return ok;
+}
 function handleCompletionPhotos(event){
-  const files = [...event.target.files]; event.target.value = '';
+  const files = freshCameraPhotos([...event.target.files]); event.target.value = '';
   files.forEach(f=>pendingCompletionFiles.push({file:f, preview: URL.createObjectURL(f)}));
   renderCompletionPhotoPreviews();
 }
@@ -2707,7 +2839,8 @@ function openJobReport(ticketId){
       <div class="row-btns" style="margin-top:12px;">
         <button class="btn btn-primary" onclick="exportTicketPDF('${t.ticketId}')">Print / Save PDF</button>
         <button class="btn btn-ghost" onclick="openDetail('${t.ticketId}')">Edit / Add Files</button>
-        <button class="btn btn-ghost" onclick="openSmsForTicket('${t.ticketId}')">Text</button>
+        <button class="btn btn-ghost" onclick="openSmsForTicket('${t.ticketId}')">💬 Text</button>
+        <button class="btn btn-ghost" onclick="openEmailForTicket('${t.ticketId}')">✉️ Email</button>
       </div>
 
       <div class="job-sub">Locate Details</div>
@@ -2935,6 +3068,7 @@ function toggleSettings(){
   document.getElementById('appKey').value = loadSettings().appKey || '';
   applySignedInUi();
   renderContactsList();
+  renderEmailContactsList();
 }
 function saveAppKey(){
   const key = document.getElementById('appKey').value.trim();
@@ -3041,9 +3175,28 @@ function pullFromSheets(){
       const deletions = loadDeletions();
       let removedHere = 0;
       remoteTickets.forEach(remote=>{
+        const remoteDeleted = String(remote.status||'').trim().toLowerCase() === DELETED_STATUS;
+        const del = deletions[remote.ticketId];
+        const remoteTime = remote.updatedAt || '';
+        // A ticket saved AFTER it was deleted here is a new ticket that reused
+        // the number (or an admin re-created it on purpose): keep it and
+        // forget the old delete, instead of wiping it on every sync.
+        if(del && !remoteDeleted && del.confirmed && remoteTime > (del.at||'')){
+          delete deletions[remote.ticketId];
+          saveDeletions(deletions);
+          logDebug('pullFromSheets: '+remote.ticketId+' was re-created after its delete — keeping it');
+        }
+        const localNow = TICKETS.find(t=>t.ticketId===remote.ticketId);
+        // The sheet still says "deleted", but this device has a newer copy
+        // (created after the delete) waiting to upload — keep the local one.
+        if(remoteDeleted && localNow && !deletions[remote.ticketId] && (localNow.createdAt||'') > remoteTime) return;
+        // Remember numbers deleted on other devices so they're never re-issued.
+        if(remoteDeleted && !deletions[remote.ticketId]){
+          deletions[remote.ticketId] = {at: remoteTime || new Date().toISOString(), confirmed: true};
+          saveDeletions(deletions);
+        }
         // Deleted on any device (row marked "deleted"), or deleted here and
         // not yet confirmed by the sheet: make sure it's gone, never re-add it.
-        const remoteDeleted = String(remote.status||'').trim().toLowerCase() === DELETED_STATUS;
         if(remoteDeleted || deletions[remote.ticketId]){
           const before = TICKETS.length;
           TICKETS = TICKETS.filter(t=>t.ticketId!==remote.ticketId);
@@ -3057,7 +3210,6 @@ function pullFromSheets(){
           pushedMap[remote.ticketId] = ticketVersion(remote);
           return;
         }
-        const remoteTime = remote.updatedAt || '';
         const localTime = local.updatedAt || local.createdAt || '';
         if(remoteTime > localTime){
           // remote wins on shared fields, but the site map image is local-only
@@ -3723,24 +3875,206 @@ function routeSmsText(list){
   return lines.join('\n');
 }
 
+// Email has room for more than a text: completion details, the completion
+// report PDF, photo links, the Drive folder, and a link that opens the job
+// report in the app.
+function shareSubject(){
+  if(!SHARE_CTX) return 'Fiber911';
+  if(SHARE_CTX.kind === 'route'){
+    const today = new Date().toLocaleDateString('en-US',{weekday:'short', month:'numeric', day:'numeric'});
+    return 'Fiber911 Locate Route — ' + SHARE_CTX.list.length + ' stops (' + today + ')';
+  }
+  const t = TICKETS.find(x=>x.ticketId === SHARE_CTX.id);
+  if(!t) return 'Fiber911 Locate';
+  return 'Fiber911 Locate ' + (t.status === 'completed' ? 'Completed — ' : '') + (t.emergency === 'Yes' ? 'EMERGENCY — ' : '')
+    + (t.incident ? 'Incident ' + t.incident : t.ticketId) + ' — ' + routeAddress(t);
+}
+function ticketEmailText(t){
+  const lines = ['Fiber911 Locate ' + (t.status === 'completed' ? 'Completion' : 'Work Order') + (t.emergency === 'Yes' ? ' — EMERGENCY' : ''), ''];
+  const add = (k,v)=>{ if(v && String(v).trim()) lines.push(k + ': ' + String(v).trim()); };
+  add('Incident #', t.incident); add('Ticket #', t.ticketId);
+  add('Address', routeAddress(t)); add('Approx. Address', t.approxAddr);
+  add('Work', t.description); add('Permit', [t.permit, t.permitNum].filter(Boolean).join(' '));
+  add('OneView ID', t.oneview); add('Issued By', t.issuedBy);
+  add('City Received', t.cityReceived ? fmt(t.cityReceived) : ''); add('We Received', t.weReceived ? fmt(t.weReceived) : '');
+  if(t.status === 'completed'){
+    lines.push('', 'COMPLETION');
+    add('Completed By', t.completedBy); add('Completed At', t.completedAt ? fmt(t.completedAt) : '');
+    add('Time to Complete', t.duration ? t.duration + ' hrs' : ''); add('Footage Traced', t.footage ? t.footage + ' ft' : '');
+    add('Invoice #', t.invoiceNum); add('Notes', t.notes);
+  }
+  lines.push('', 'LINKS');
+  lines.push('Map: ' + ticketMapLink(t));
+  const maps = [1,2,3,4].map(slot=>t[siteMapSlotFieldKey(slot,'url')]).filter(u=>u && /^https?:/i.test(u));
+  maps.forEach((u,i)=>lines.push((maps.length > 1 ? 'Site map '+(i+1) : 'Site map') + ': ' + u));
+  const j = t.job || {};
+  const reports = j.reports || [];
+  const rep = reports[reports.length - 1];
+  if(rep) lines.push('Completion report (PDF): ' + rep.url);
+  const comp = (j.photos || []).filter(p=>p.category === 'completion');
+  comp.forEach((p,i)=>lines.push((comp.length > 1 ? 'Completion photo '+(i+1) : 'Completion photo') + ': ' + p.url));
+  const prog = (j.photos || []).filter(p=>p.category !== 'completion');
+  if(prog.length) lines.push('Progress photos: ' + prog.length + ' in the job folder');
+  if(j.folderUrl) lines.push('Job folder: ' + j.folderUrl);
+  if(t.invoicePdfUrl && /^https?:/i.test(t.invoicePdfUrl)) lines.push('Invoice PDF: ' + t.invoicePdfUrl);
+  if(t.workOrderPdfUrl && /^https?:/i.test(t.workOrderPdfUrl)) lines.push('Work order PDF: ' + t.workOrderPdfUrl);
+  if(/^https?:/i.test(location.origin)) lines.push('Open in the locate app: ' + location.origin + location.pathname + '#search=' + encodeURIComponent(jobKey(t)));
+  lines.push('', '— ' + (loadSettings().userName || 'Fiber911'));
+  return lines.join('\n');
+}
+
+// ----- email contacts -----
+function normEmail(v){
+  const e = String(v||'').trim().toLowerCase();
+  return /^[^\s@,;]+@[^\s@,;]+\.[a-z]{2,}$/.test(e) ? e : '';
+}
+function loadEmailContacts(){ return Array.isArray(loadSettings().emailContacts) ? loadSettings().emailContacts : []; }
+function saveEmailContacts(list){ saveSettings({...loadSettings(), emailContacts: list}); }
+function addEmailContact(name, raw){
+  const email = normEmail(raw);
+  if(!email){ showToast('Enter a valid email address'); return null; }
+  const list = loadEmailContacts();
+  const existing = list.find(c=>c.email === email);
+  if(existing){
+    if(name && !existing.name){ existing.name = name; saveEmailContacts(list); }
+    return existing;
+  }
+  const c = {name: name || email, email};
+  list.push(c);
+  list.sort((a,b)=>a.name.localeCompare(b.name));
+  saveEmailContacts(list);
+  return c;
+}
+function removeEmailContact(email){
+  saveEmailContacts(loadEmailContacts().filter(c=>c.email !== email));
+  renderEmailContactsList();
+}
+function renderEmailContactsList(){
+  const el = document.getElementById('emailContactsList');
+  if(!el) return;
+  const list = loadEmailContacts();
+  el.innerHTML = list.length ? list.map(c=>`
+    <div class="contact-row"><span>${esc(c.name)}</span><span class="ph">${esc(c.email)}</span>
+      <button class="btn btn-ghost" onclick="removeEmailContact('${escAttr(c.email)}')">Remove</button></div>`).join('')
+    : '<div class="small-note">No email contacts yet.</div>';
+}
+function addEmailContactFromSettings(){
+  const n = document.getElementById('emailContactName'), a = document.getElementById('emailContactAddr');
+  if(addEmailContact(n.value.trim(), a.value)){ n.value = ''; a.value = ''; renderEmailContactsList(); showToast('Email contact saved'); }
+}
+// The ticket's own contact email (e.g. the City issuer) is offered at the top.
+function renderEmailContacts(){
+  const list = loadEmailContacts().slice();
+  if(SHARE_CTX && SHARE_CTX.kind === 'ticket'){
+    const t = TICKETS.find(x=>x.ticketId === SHARE_CTX.id);
+    const ce = t && normEmail(t.contactEmail);
+    if(ce && !list.some(c=>c.email === ce)) list.unshift({name: (t.issuedBy || 'Ticket contact') + ' (ticket contact)', email: ce});
+  }
+  document.getElementById('emailContactList').innerHTML = list.length ? list.map(c=>`
+    <label class="sms-contact" style="text-transform:none;letter-spacing:0;font-weight:500;color:var(--text);margin:0;">
+      <input type="checkbox" ${emailSelected.includes(c.email) ? 'checked' : ''} onchange="emailToggle('${escAttr(c.email)}', this.checked)">
+      <span>${esc(c.name)}</span><span class="ph">${esc(c.email)}</span>
+    </label>`).join('')
+    : '<div class="small-note" style="margin:0 0 6px;">No saved email contacts yet — add an address below.</div>';
+}
+function emailToggle(email, on){
+  emailSelected = emailSelected.filter(e=>e !== email);
+  if(on) emailSelected.push(email);
+}
+function emailAddFromModal(){
+  const n = document.getElementById('emailNewName'), a = document.getElementById('emailNewAddr');
+  const c = addEmailContact(n.value.trim(), a.value);
+  if(!c) return;
+  if(!emailSelected.includes(c.email)) emailSelected.push(c.email);
+  n.value = ''; a.value = '';
+  renderEmailContacts();
+}
+function emailSend(){
+  // An address typed but not yet added counts too.
+  const typed = document.getElementById('emailNewAddr').value.trim();
+  if(typed){ emailAddFromModal(); if(document.getElementById('emailNewAddr').value.trim()) return; }
+  if(!emailSelected.length){ showToast('Pick at least one person to email'); return; }
+  const body = document.getElementById('smsBody').value.trim();
+  if(!body){ showToast('The message is empty'); return; }
+  const subject = document.getElementById('emailSubject').value.trim() || shareSubject();
+  // \r\n line breaks keep the layout in Outlook and Gmail alike.
+  const url = 'mailto:' + emailSelected.map(encodeURIComponent).join(',')
+    + '?subject=' + encodeURIComponent(subject)
+    + '&body=' + encodeURIComponent(body.replace(/\r?\n/g, '\r\n'));
+  logDebug('Opening email for '+emailSelected.length+' recipient(s)');
+  if(SHARE_CTX && SHARE_CTX.kind === 'ticket'){
+    const t = TICKETS.find(x=>x.ticketId === SHARE_CTX.id);
+    if(t) jobPost({...jobBasePayload(t), action:'jobUpload', files:[], note:'Emailed to ' + emailSelected.join(', ')});
+  }
+  window.location.href = url;
+  closeSmsModal();
+}
+
 // ----- dialog -----
-function openSmsModal(title, body){
-  smsSelected = [];
-  document.getElementById('smsTitle').textContent = title;
-  document.getElementById('smsBody').value = body;
-  document.getElementById('smsNewName').value = '';
-  document.getElementById('smsNewPhone').value = '';
-  renderSmsContacts();
+// One dialog shares by text or email. SHARE_CTX remembers what's being sent
+// (a ticket or a route) so switching between Text and Email rebuilds the
+// message in the right format: short for texts, fuller for email.
+let SHARE_CTX = null;   // {kind:'ticket', id} | {kind:'route', list}
+let SHARE_MODE = 'sms';
+let emailSelected = [];
+function shareTitle(){
+  if(!SHARE_CTX) return 'Share';
+  const verb = SHARE_MODE === 'email' ? 'Email' : 'Text';
+  if(SHARE_CTX.kind === 'ticket') return verb + ' Ticket ' + SHARE_CTX.id;
+  const n = SHARE_CTX.list.length;
+  return verb + ' Route — ' + n + ' stop' + (n > 1 ? 's' : '');
+}
+function shareBody(){
+  if(!SHARE_CTX) return '';
+  if(SHARE_CTX.kind === 'ticket'){
+    const t = TICKETS.find(x=>x.ticketId === SHARE_CTX.id);
+    if(!t) return '';
+    return SHARE_MODE === 'email' ? ticketEmailText(t) : ticketSmsText(t);
+  }
+  return routeSmsText(SHARE_CTX.list);
+}
+function setShareMode(mode){
+  SHARE_MODE = mode;
+  const email = mode === 'email';
+  document.getElementById('shareModeSms').classList.toggle('on', !email);
+  document.getElementById('shareModeEmail').classList.toggle('on', email);
+  document.getElementById('shareSmsPart').style.display = email ? 'none' : '';
+  document.getElementById('shareEmailPart').style.display = email ? '' : 'none';
+  document.getElementById('shareHint').textContent = email
+    ? 'Opens your email app with this filled in. Review it there and tap Send.'
+    : 'Opens your phone’s Messages app with this text filled in. Review it there and tap Send.';
+  document.getElementById('shareSendBtn').textContent = email ? 'Open in Email' : 'Open in Messages';
+  document.getElementById('smsTitle').textContent = shareTitle();
+  document.getElementById('smsBody').value = shareBody();
+  if(email){
+    document.getElementById('emailSubject').value = shareSubject();
+    renderEmailContacts();
+  } else {
+    renderSmsContacts();
+  }
+}
+function openShareModal(ctx, mode){
+  SHARE_CTX = ctx;
+  smsSelected = []; emailSelected = [];
+  ['smsNewName','smsNewPhone','emailNewName','emailNewAddr'].forEach(id=>{ const el = document.getElementById(id); if(el) el.value = ''; });
+  setShareMode(mode);
   document.getElementById('smsModal').classList.add('active');
+  // Pick up the latest report/photo links for the email if the folder hasn't been read yet.
+  if(ctx.kind === 'ticket' && loadSettings().sheetsUrl){
+    const t = TICKETS.find(x=>x.ticketId === ctx.id);
+    if(t && !(t.job && t.job.fetchedAt)) jobFetch(ctx.id).then(()=>{
+      if(SHARE_CTX === ctx && SHARE_MODE === 'email' && document.getElementById('smsBody').value === ticketEmailTextSnapshot) setShareMode('email');
+    });
+  }
+  ticketEmailTextSnapshot = document.getElementById('smsBody').value;
 }
+let ticketEmailTextSnapshot = '';
 function closeSmsModal(){ document.getElementById('smsModal').classList.remove('active'); }
-function openSmsForTicket(id){
-  const t = TICKETS.find(x=>x.ticketId === id);
-  if(t) openSmsModal('Text Ticket ' + t.ticketId, ticketSmsText(t));
-}
-function openSmsForRoute(){
-  if(currentRouteOrder.length) openSmsModal('Text Route — ' + currentRouteOrder.length + ' stop' + (currentRouteOrder.length > 1 ? 's' : ''), routeSmsText(currentRouteOrder));
-}
+function openSmsForTicket(id){ if(TICKETS.some(x=>x.ticketId === id)) openShareModal({kind:'ticket', id}, 'sms'); }
+function openEmailForTicket(id){ if(TICKETS.some(x=>x.ticketId === id)) openShareModal({kind:'ticket', id}, 'email'); }
+function openSmsForRoute(){ if(currentRouteOrder.length) openShareModal({kind:'route', list: currentRouteOrder.slice()}, 'sms'); }
+function openEmailForRoute(){ if(currentRouteOrder.length) openShareModal({kind:'route', list: currentRouteOrder.slice()}, 'email'); }
+function shareSend(){ return SHARE_MODE === 'email' ? emailSend() : smsSend(); }
 function renderSmsContacts(){
   const list = loadContacts();
   document.getElementById('smsContactList').innerHTML = list.length ? list.map(c=>`
