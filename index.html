@@ -494,10 +494,10 @@
 
       <div class="field full">
         <label>Completion Photos <span style="color:var(--cyan);">· required</span></label>
-        <button class="btn btn-cyan" type="button" onclick="document.getElementById('c_photos').click()">📷 Take Completion Photo</button>
-        <input type="file" accept="image/*" capture="environment" id="c_photos" style="display:none;" onchange="handleCompletionPhotos(event)">
+        <button class="btn btn-cyan" type="button" onclick="document.getElementById('c_photos').click()">📷 Add Completion Photo</button>
+        <input type="file" accept="image/*" multiple id="c_photos" style="display:none;" onchange="handleCompletionPhotos(event)">
         <div id="c_photoPreviews" class="job-thumbs"></div>
-        <div class="small-note" id="c_photoNote">At least one photo of the finished locate, taken with the camera on site (photos from the library aren't accepted). Each photo is stamped with the incident #, time and GPS, saved to the incident's folder in Drive, and put in the completion report.</div>
+        <div class="small-note" id="c_photoNote">At least one photo of the finished locate — take one now or choose from your photo library. Each photo is stamped with the incident #, time and GPS, saved to the incident's folder in Drive, and put in the completion report.</div>
       </div>
 
       <div class="row-btns">
@@ -2548,7 +2548,6 @@ function jobDiscard(ticketId, name){
 
 async function jobAddPhotos(ticketId, event, category){
   let files = [...event.target.files]; event.target.value = '';
-  if(category==='completion') files = freshCameraPhotos(files);
   const t = TICKETS.find(x=>x.ticketId===ticketId);
   if(!t || !files.length) return;
   if(!loadSettings().sheetsUrl){ showToast('Add your Apps Script URL under Sheets Settings first'); return; }
@@ -2704,7 +2703,7 @@ function jobFileInnerHtml(t){
       <button class="btn btn-cyan" onclick="document.getElementById('jobProgInput').click()">+ Progress Photo</button>
       <button class="btn btn-ghost" onclick="document.getElementById('jobDocInput').click()">+ Document</button>
     </div>
-    <input type="file" accept="image/*" capture="environment" id="jobCompInput" style="display:none;" onchange="jobAddPhotos('${id}', event, 'completion')">
+    <input type="file" accept="image/*" multiple id="jobCompInput" style="display:none;" onchange="jobAddPhotos('${id}', event, 'completion')">
     <input type="file" accept="image/*" multiple id="jobProgInput" style="display:none;" onchange="jobAddPhotos('${id}', event, 'progress')">
     <input type="file" multiple id="jobDocInput" style="display:none;" onchange="jobAddDocuments('${id}', event)">
     <div class="settings-row" style="margin-top:8px;">
@@ -2734,22 +2733,8 @@ function jobRerender(ticketId){
 }
 
 /* ----- Completion tab photo picker ----- */
-// Completion photos must come straight from the camera. The inputs ask the
-// phone to open the camera (capture="environment"); this is the backstop for
-// phones/browsers that still offer the library: a photo just taken has a file
-// time of "now", while a library photo carries the time it was originally saved.
-const CAMERA_FRESH_MS = 15*60*1000;
-function freshCameraPhotos(files){
-  const now = Date.now();
-  const ok = files.filter(f=>f.lastModified && Math.abs(now - f.lastModified) <= CAMERA_FRESH_MS);
-  if(ok.length < files.length){
-    showToast(files.length===1 ? 'Completion photos must be taken with the camera now — library photos aren\u2019t accepted'
-                               : (files.length-ok.length)+' photo(s) skipped — completion photos must be taken with the camera now');
-  }
-  return ok;
-}
 function handleCompletionPhotos(event){
-  const files = freshCameraPhotos([...event.target.files]); event.target.value = '';
+  const files = [...event.target.files]; event.target.value = '';
   files.forEach(f=>pendingCompletionFiles.push({file:f, preview: URL.createObjectURL(f)}));
   renderCompletionPhotoPreviews();
 }
