@@ -3019,6 +3019,7 @@ function ticketToSyncRow(t){
 // siteMap (the local base64 copy) is deliberately left untouched here —
 // it only exists on the device that attached it. siteMapUrl (the Drive
 // link) does travel through FIELD_MAP like any other field.
+const SERVER_OWNED_FIELDS = ['siteMapUrl','siteMapUrl2','siteMapUrl3','siteMapUrl4','workOrderPdfUrl','invoicePdfUrl'];
 function rowToTicket(row){
   const t = {};
   FIELD_MAP.forEach(([key,col])=>{ t[key] = row[col] !== undefined ? row[col] : ''; });
@@ -3211,6 +3212,19 @@ function pullFromSheets(){
           pushedMap[remote.ticketId] = ticketVersion(remote);
           return;
         }
+        // Drive links the server writes on its own (site map uploads, the
+        // work order PDF it rebuilds, the invoice PDF) never come from a phone,
+        // so the sheet is always right about them — take them even when this
+        // device's copy is "newer". Otherwise a map attached here keeps
+        // pointing at the old work order PDF that doesn't include it.
+        SERVER_OWNED_FIELDS.forEach(k=>{
+          const rv = remote[k] == null ? '' : String(remote[k]);
+          if(rv !== String(local[k] == null ? '' : local[k])){
+            local[k] = rv;
+            const m = k.match(/^siteMapUrl(\d?)$/);
+            if(m && /^https?:/i.test(rv)){ const slot = m[1] ? +m[1] : 1; local[siteMapSlotFieldKey(slot,'local')] = ''; }
+          }
+        });
         const localTime = local.updatedAt || local.createdAt || '';
         if(remoteTime > localTime){
           // remote wins on shared fields, but the site map image is local-only
