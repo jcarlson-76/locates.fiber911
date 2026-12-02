@@ -1671,6 +1671,7 @@ function openDetail(id){
           <div><span class="k">Notes:</span> ${esc(t.notes)||'—'}</div>
         </div>` : ''}
     </div>
+    ${cityTicketUrl(t) ? `<div class="row-btns" style="margin-bottom:10px;"><a class="btn btn-ghost btn-block" href="${cityTicketUrl(t)}" target="_blank" rel="noopener" style="text-decoration:none;text-align:center;">🏛️ Open City Ticket #${esc(t.incident)}</a></div>` : ''}
     ${isAdminDevice() ? `<div class="row-btns" style="margin-bottom:10px;"><button class="btn btn-primary btn-block" onclick="openTicketEditor('${t.ticketId}')">✏️ Edit Ticket (Admin)</button></div>` : ''}
     <div class="row-btns" style="margin-bottom:14px;">
       <button class="btn btn-cyan btn-block" onclick="openSmsForTicket('${t.ticketId}')">💬 Text Ticket</button>
@@ -1684,6 +1685,7 @@ function openDetail(id){
     </div>
     <div style="margin-bottom:14px;">
       <label>Site Maps (up to 4)</label>
+      ${cityTicketUrl(t) && !t[siteMapSlotFieldKey(1,'url')] && !t[siteMapSlotFieldKey(1,'local')] ? `<div class="small-note" style="margin:0 0 8px;">City site map: tap <b>Open City Ticket</b>, sign in, open the image under <b>Attachments</b> and save it, then attach it here as <b>Site Map 1</b>.</div>` : ''}
       ${[1,2,3,4].map(slot=>detailSiteMapSlotHtml(t, slot)).join('')}
       ${t.workOrderPdfUrl ? `<div class="small-note" style="margin-top:8px;">Work Order PDF (with all maps): <a href="${t.workOrderPdfUrl}" target="_blank" rel="noopener">View</a> &nbsp;|&nbsp; <a href="${driveDownloadUrl(t.workOrderPdfUrl)}">Download</a></div>` : ''}
     </div>
@@ -2386,6 +2388,12 @@ async function completeTicket(){
 // Uploads are fire-and-forget POSTs like the site maps (the POST response
 // hits the same CORS wall), then confirmed by reading the folder back over
 // GET, which works reliably.
+// The City's TeamDynamix page for the ticket (sign-in required). The site
+// map the City attaches lives in its Attachments section.
+function cityTicketUrl(t){
+  const inc = String(t.incident||'').trim();
+  return /^\d{5,9}$/.test(inc) ? 'https://services.arlingtontx.gov/TDNext/Apps/278/Tickets/TicketDet.aspx?TicketID='+inc : '';
+}
 function jobKey(t){ return String(t.incident||'').trim() || t.ticketId; }
 function jobPhotos(t){ return (t.job && t.job.photos) || []; }
 function driveThumb(id, w){ return 'https://drive.google.com/thumbnail?id='+encodeURIComponent(id)+'&sz=w'+(w||600); }
@@ -2831,6 +2839,7 @@ function openJobReport(ticketId){
       <div class="row-btns" style="margin-top:12px;">
         <button class="btn btn-primary" onclick="exportTicketPDF('${t.ticketId}')">Print / Save PDF</button>
         <button class="btn btn-ghost" onclick="openDetail('${t.ticketId}')">Edit / Add Files</button>
+        ${cityTicketUrl(t) ? `<a class="btn btn-ghost" href="${cityTicketUrl(t)}" target="_blank" rel="noopener" style="text-decoration:none;">🏛️ City Ticket</a>` : ''}
         <button class="btn btn-ghost" onclick="openSmsForTicket('${t.ticketId}')">💬 Text</button>
         <button class="btn btn-ghost" onclick="openEmailForTicket('${t.ticketId}')">✉️ Email</button>
       </div>
@@ -3897,6 +3906,7 @@ function ticketEmailText(t){
   }
   lines.push('', 'LINKS');
   lines.push('Map: ' + ticketMapLink(t));
+  if(cityTicketUrl(t)) lines.push('City ticket: ' + cityTicketUrl(t));
   const maps = [1,2,3,4].map(slot=>t[siteMapSlotFieldKey(slot,'url')]).filter(u=>u && /^https?:/i.test(u));
   maps.forEach((u,i)=>lines.push((maps.length > 1 ? 'Site map '+(i+1) : 'Site map') + ': ' + u));
   const j = t.job || {};
