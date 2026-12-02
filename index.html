@@ -1003,6 +1003,11 @@ function parsePastedOrder(){
   // reliably the actual person rather than a system/queue account like
   // "Service Tickets".
   let issuedBy = findField(map,'issue by') || findField(map,'requestor');
+  // City notification emails: "Jesus Robles updated this ticket on …"
+  if(!issuedBy){
+    const um = text.match(/^\s*([A-Z][A-Za-z.'-]+(?:\s+[A-Z][A-Za-z.'-]+){0,3})\s+(?:updated|created|assigned|commented on)\s+this ticket/m);
+    if(um) issuedBy = um[1].trim();
+  }
   if(!issuedBy){
     const byMatches = [...text.matchAll(/\bby\s+([A-Za-z][A-Za-z.'-]*(?:\s+[A-Za-z][A-Za-z.'-]*)?)/g)];
     if(byMatches.length) issuedBy = byMatches[byMatches.length-1][1].trim();
@@ -1011,7 +1016,9 @@ function parsePastedOrder(){
 
   // Use an email address found in the pasted text if there is one,
   // otherwise fall back to the default contact email (editable either way).
-  const emailMatch = text.match(/[\w.+-]+@[\w-]+\.[\w.-]+/);
+  // In the City email format the only address is the requester's ("Author
+  // Information"), not the City contact, so the default is used there.
+  const emailMatch = /Author Information/i.test(text) ? null : text.match(/[\w.+-]+@[\w-]+\.[\w.-]+/);
   document.getElementById('f_contactEmail').value = emailMatch ? emailMatch[0] : getInvoiceSettings().defaultContactEmail;
   document.getElementById('f_addrNum').value = findField(map,'address number');
   document.getElementById('f_street').value = findField(map,'street');
