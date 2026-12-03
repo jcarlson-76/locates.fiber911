@@ -402,6 +402,14 @@
           <button class="btn btn-cyan" onclick="addContactFromSettings()">Add</button>
         </div>
         <div class="small-note">People you can text tickets and routes to. Saved on this device.</div>
+        <label style="margin-top:14px;">Techs</label>
+        <div id="techsList"></div>
+        <div class="settings-row" style="margin-top:8px;">
+          <input type="text" id="techName" placeholder="Tech name" style="min-width:140px;">
+          <input type="text" inputmode="email" autocomplete="off" id="techEmail" placeholder="Email they sign in with" style="min-width:150px;">
+          <button class="btn btn-cyan" onclick="addTechFromSettings()">Add</button>
+        </div>
+        <div class="small-note">Admins assign tickets to these techs. A tech signed in with this email sees only their own tickets. Saved on this device.</div>
         <label style="margin-top:14px;">Email Contacts</label>
         <div id="emailContactsList"></div>
         <div class="settings-row" style="margin-top:8px;">
@@ -444,6 +452,10 @@
         <button class="btn btn-gold" id="buildRouteBtn" onclick="openRouteModal()" disabled>Build Route (0/10)</button>
         <button class="btn btn-ghost" onclick="clearRouteSelection()">Clear</button>
         <span class="small-note">Tick up to 10 open locates, then build a driving route for the tech.</span>
+      </div>
+      <div class="row-btns admin-only-assign" id="bulkAssignBar" style="margin-bottom:10px;align-items:center;display:none;">
+        <span id="bulkAssignSelectWrap"></span>
+        <button class="btn btn-primary" onclick="assignSelectedRoute()">Assign checked tickets</button>
       </div>
       <div class="table-wrap">
         <table id="activeTable"><thead></thead><tbody></tbody></table>
@@ -543,6 +555,7 @@
           <div class="field"><label>Default Contact Email</label><input type="text" id="inv_defaultContactEmail"></div>
           <div class="field"><label>Hourly Rate ($)</label><input type="number" step="0.01" id="inv_hourlyRate"></div>
           <div class="field"><label>Footage Rate ($/ft)</label><input type="number" step="0.01" id="inv_footageRate"></div>
+          <div class="field"><label>Late Chargeback (% of invoice)</label><input type="number" step="0.1" min="0" max="100" id="inv_chargebackPct" placeholder="e.g. 10"></div>
           <div class="field"><label>Bid #</label><input type="text" id="inv_bidNumber"></div>
           <div class="field"><label>Next Invoice # (numeric part)</label><input type="number" id="inv_nextInvoiceNum"></div>
         </div>
@@ -622,8 +635,24 @@
       <div class="dash-kpis" id="dashStatusKpis"></div>
       <div class="card">
         <h2>Needs attention</h2>
-        <div class="hint">Open tickets that are overdue (over 48 hours), due within the next 24 hours, or flagged emergency — oldest first. Tap a row to open it.</div>
+        <div class="hint">Open tickets that are overdue (over 48 business hours — weekends don't count), due within the next 24, or flagged emergency — oldest first. Tap a row to open it.</div>
         <div class="table-wrap"><table class="dash-table" id="dashAttention"></table></div>
+      </div>
+
+      <div class="dash-section">Techs — weekly</div>
+      <div class="card">
+        <div class="dash-head">
+          <div><h2>Tech report</h2><div class="hint" id="techWeekLabel" style="margin-bottom:0;"></div></div>
+          <div class="dash-range">
+            <button class="btn btn-ghost" onclick="setTechWeek(-1)">‹ Prev week</button>
+            <button class="btn btn-ghost" onclick="setTechWeek(0)">This week</button>
+            <button class="btn btn-ghost" onclick="setTechWeek(1)">Next ›</button>
+            <button class="btn btn-cyan" onclick="exportTechWeekCSV()">Export CSV</button>
+          </div>
+        </div>
+        <div class="small-note" id="techCbNote" style="margin:6px 0 10px;"></div>
+        <div class="table-wrap"><table class="dash-table" id="techReport"></table></div>
+        <div class="small-note" style="margin-top:8px;">Tickets completed Monday–Sunday, by assigned tech. Tap a tech to see their tickets.</div>
       </div>
 
       <div class="dash-section">Invoicing &amp; revenue</div>
@@ -739,8 +768,13 @@
 <div class="toast" id="toast"></div>
 
 <script>
-const STORAGE_KEY = 'fiber911_locate_tickets';
-const SETTINGS_KEY = 'fiber911_locate_settings';
+// A copy of this page served from a sub-folder (e.g. locates.fiber911.com/tec/
+// for testing) keeps its own tickets and settings on the phone, separate from
+// the main app at the site root, even though both share the same web address.
+const STORAGE_NS = (location.pathname.match(/^\/([A-Za-z0-9_-]+)\//) || [,''])[1];
+const STORAGE_SUFFIX = STORAGE_NS ? '_' + STORAGE_NS.toLowerCase() : '';
+const STORAGE_KEY = 'fiber911_locate_tickets' + STORAGE_SUFFIX;
+const SETTINGS_KEY = 'fiber911_locate_settings' + STORAGE_SUFFIX;
 
 function loadTickets(){
   try{ return JSON.parse(localStorage.getItem(STORAGE_KEY)) || []; }catch(e){ return []; }
@@ -1389,8 +1423,8 @@ function clearIntakeForm(){
 
 /* ---------- Counts ---------- */
 function updateCounts(){
-  document.getElementById('countActive').textContent = TICKETS.filter(t=>t.status==='open').length;
-  document.getElementById('countDone').textContent = TICKETS.filter(t=>t.status==='completed').length;
+  document.getElementById('countActive').textContent = myTickets().filter(t=>t.status==='open').length;
+  document.getElementById('countDone').textContent = myTickets().filter(t=>t.status==='completed').length;
   if(cityMap) renderMapMarkers();
   if(dashboardVisible()) renderDashboard();
 }
@@ -1436,10 +1470,8 @@ function parseLatLng(str){
 function markerColor(t){
   if(t.status==='completed') return '#2f95cc'; // blue
   if(t.emergency==='Yes') return '#8e44ad'; // purple — takes priority while still open
-  const created = new Date(t.createdAt || t.weReceived || Date.now());
-  if(isNaN(created.getTime())) return '#2ecc71';
-  const ageHours = (Date.now() - created.getTime()) / 3600000;
-  return ageHours > OVERDUE_HOURS ? '#c0392b' : '#2ecc71'; // red or green
+  const s = slaInfo(t); // 48 business hours, weekends don't count
+  return s && s.late ? '#c0392b' : '#2ecc71'; // red or green
 }
 
 function mapPopupHtml(t){
@@ -1496,7 +1528,7 @@ function renderMapMarkers(){
   mapMarkersLayer.clearLayers();
   let unmapped = 0;
   let shown = 0;
-  TICKETS.forEach(t=>{
+  myTickets().forEach(t=>{
     if(!ticketInMapFilter(t, currentMapFilter)) return;
     const coords = parseLatLng(t.latlng);
     if(!coords){ unmapped++; return; }
@@ -1523,7 +1555,7 @@ function setActiveStatusFilter(filter){
 }
 function renderActiveTable(){
   const table = document.getElementById('activeTable');
-  let list = TICKETS.slice();
+  let list = myTickets().slice();
   if(activeStatusFilter === 'open'){
     list = list.filter(t=>t.status==='open');
   }
@@ -1547,7 +1579,7 @@ function renderActiveTable(){
     return;
   }
   document.getElementById('activeEmpty').style.display='none';
-  table.querySelector('thead').innerHTML = '<tr><th>Route</th><th>Ticket</th><th>Incident</th><th>Address</th><th>Status</th><th>Map</th><th>City Recv.</th><th>We Recv.</th><th></th></tr>';
+  table.querySelector('thead').innerHTML = '<tr><th>Route</th><th>Ticket</th><th>Incident</th><th>Address</th><th>Status</th><th>48-hr Clock</th><th>Tech</th><th>Map</th><th>City Recv.</th><th>We Recv.</th><th></th></tr>';
   table.querySelector('tbody').innerHTML = list.map(t=>`
     <tr${t.emergency==='Yes' ? ' style="background:#f5ecfa;"' : ''}>
       <td>${t.status==='open' ? `<input type="checkbox" style="width:20px;height:20px;" ${selectedRouteIds.includes(t.ticketId)?'checked':''} onchange="toggleRouteSelect('${t.ticketId}', this)">` : ''}</td>
@@ -1555,12 +1587,21 @@ function renderActiveTable(){
       <td>${esc(t.incident)||'—'}${incidentDupBadge(t)}</td>
       <td>${esc(t.addrNum+' '+t.street)||'—'}</td>
       <td><span class="badge ${t.status==='open'?'badge-open':'badge-done'}">${t.status}</span>${t.emergency==='Yes' ? ' <span class="badge badge-emergency">EMERGENCY</span>' : ''}</td>
+      <td>${slaBadge(t)}</td>
+      <td>${esc(t.assignedTech) || '<span class="small-note">—</span>'}</td>
       <td>${mapCell(t)}</td>
       <td class="mono" style="font-size:11.5px;">${fmt(t.cityReceived)}</td>
       <td class="mono" style="font-size:11.5px;">${fmt(t.weReceived)}</td>
       <td><button class="btn btn-ghost" style="min-height:32px;padding:0 12px;font-size:12px;" onclick="openDetail('${t.ticketId}')">View</button></td>
     </tr>`).join('');
   updateRouteButton();
+  const bar = document.getElementById('bulkAssignBar');
+  if(bar){
+    bar.style.display = isAdminDevice() ? '' : 'none';
+    const w = document.getElementById('bulkAssignSelectWrap');
+    const cur = (document.getElementById('bulkAssignSelect')||{}).value || '';
+    if(w && isAdminDevice()) w.innerHTML = techSelectHtml('bulkAssignSelect', cur).replace('— Unassigned —', 'Choose a tech…');
+  }
 }
 function fmt(v){ if(!v) return '—'; return v.replace('T',' '); }
 function esc(s){ return (s||'').toString().replace(/</g,'&lt;'); }
@@ -1671,6 +1712,7 @@ function openDetail(id){
           <div><span class="k">Notes:</span> ${esc(t.notes)||'—'}</div>
         </div>` : ''}
     </div>
+    ${slaDetailHtml(t)}
     ${cityTicketUrl(t) ? `<div class="row-btns" style="margin-bottom:10px;"><a class="btn btn-ghost btn-block" href="${cityTicketUrl(t)}" target="_blank" rel="noopener" style="text-decoration:none;text-align:center;">🏛️ Open City Ticket #${esc(t.incident)}</a></div>` : ''}
     ${isAdminDevice() ? `<div class="row-btns" style="margin-bottom:10px;"><button class="btn btn-primary btn-block" onclick="openTicketEditor('${t.ticketId}')">✏️ Edit Ticket (Admin)</button></div>` : ''}
     <div class="row-btns" style="margin-bottom:14px;">
@@ -1994,7 +2036,8 @@ function saveInvoiceSettingsForm(){
     hourlyRate: parseFloat(get('inv_hourlyRate')) || 0,
     footageRate: parseFloat(get('inv_footageRate')) || 0,
     bidNumber: get('inv_bidNumber'),
-    nextInvoiceNum: parseInt(get('inv_nextInvoiceNum'), 10) || 13700
+    nextInvoiceNum: parseInt(get('inv_nextInvoiceNum'), 10) || 13700,
+    chargebackPct: parseFloat(get('inv_chargebackPct')) || 0
   });
   showToast('Invoice settings saved');
 }
@@ -2018,6 +2061,7 @@ function toggleInvoiceSettings(){
     document.getElementById('inv_footageRate').value = inv.footageRate;
     document.getElementById('inv_bidNumber').value = inv.bidNumber;
     document.getElementById('inv_nextInvoiceNum').value = inv.nextInvoiceNum;
+    document.getElementById('inv_chargebackPct').value = chargebackPct() || '';
   }
 }
 
@@ -2169,7 +2213,7 @@ function deleteTicket(id){
 // an update that sets the row's Status to "deleted". Every device skips
 // tickets with that status when it pulls. Each delete is also remembered on
 // this device until the sheet confirms it, so it can't come back in between.
-const DELETED_KEY = 'fiber911_deleted_tickets';
+const DELETED_KEY = 'fiber911_deleted_tickets' + STORAGE_SUFFIX;
 const DELETED_STATUS = 'deleted';
 function loadDeletions(){ try{ return JSON.parse(localStorage.getItem(DELETED_KEY))||{}; }catch(e){ return {}; } }
 function saveDeletions(m){ try{ localStorage.setItem(DELETED_KEY, JSON.stringify(m)); }catch(e){} }
@@ -2286,7 +2330,7 @@ function parseCompletionPaste(){
 
 function populateCompletionSelect(){
   const sel = document.getElementById('completionSelect');
-  const open = TICKETS.filter(t=>t.status==='open');
+  const open = myTickets().filter(t=>t.status==='open');
   if(open.length===0){
     sel.innerHTML = '<option value="">No open tickets</option>';
     document.getElementById('completeBtn').disabled = true;
@@ -2777,7 +2821,7 @@ function jobSearchMatches(q){
   const n = normSearch(q), ninv = normInvoice(q);
   if(n.length < 2) return [];
   const hits = [];
-  TICKETS.forEach(t=>{
+  myTickets().forEach(t=>{
     const inc = normSearch(t.incident), tid = normSearch(t.ticketId), inv = normInvoice(t.invoiceNum);
     let score = 0, field = '';
     if(inc && inc===n){ score = 100; field = 'Incident #'; }
@@ -2914,10 +2958,296 @@ function openSearchFromHash(){
 }
 window.addEventListener('hashchange', openSearchFromHash);
 
+/* ---------- 48-hour clock (business hours: Mon–Fri) ---------- */
+// The clock runs from when we received the ticket ("We Received").
+// Saturdays and Sundays never count:
+//   - received Sat or Sun  -> clock starts Monday 12:01 AM
+//   - received on a Friday -> runs until midnight, resumes Monday 12:01 AM
+// A ticket completed after 48 counted hours is late; late tickets carry a
+// chargeback of a set % of the ticket's invoice, against the assigned tech.
+const SLA_HOURS = 48;
+function slaIsWeekend(d){ const g = d.getDay(); return g === 0 || g === 6; }
+// Monday's clock starts at 12:01 AM; other weekdays at midnight.
+function slaDayStart(d){
+  const s = new Date(d); s.setHours(0, d.getDay() === 1 ? 1 : 0, 0, 0); return s;
+}
+function slaNextMidnight(d){ const e = new Date(d); e.setHours(24, 0, 0, 0); return e; }
+function slaStartOf(t){
+  const r = dashDate(t.weReceived) || dashDate(t.createdAt);
+  if(!r) return null;
+  let d = new Date(r);
+  if(slaIsWeekend(d)){
+    while(slaIsWeekend(d)){ d.setDate(d.getDate() + 1); }
+    d.setHours(0, 1, 0, 0);
+  } else if(d < slaDayStart(d)){
+    d = slaDayStart(d); // Monday 12:00–12:01 AM
+  }
+  return d;
+}
+// Counted (weekday) hours between two moments.
+function slaHoursBetween(a, b){
+  if(!a || !b || b <= a) return 0;
+  let ms = 0, cur = new Date(a), guard = 0;
+  while(cur < b && guard++ < 4000){
+    const next = slaNextMidnight(cur);
+    if(!slaIsWeekend(cur)){
+      const from = cur < slaDayStart(cur) ? slaDayStart(cur) : cur;
+      const to = next < b ? next : b;
+      if(to > from) ms += to - from;
+    }
+    cur = next;
+  }
+  return ms / 3600000;
+}
+// The moment `hours` counted hours after `start`.
+function slaAddHours(start, hours){
+  let left = hours * 3600000, cur = new Date(start), guard = 0;
+  while(guard++ < 4000){
+    if(slaIsWeekend(cur)){ cur = slaNextMidnight(cur); continue; }
+    if(cur < slaDayStart(cur)) cur = slaDayStart(cur);
+    const next = slaNextMidnight(cur);
+    const avail = next - cur;
+    if(left <= avail) return new Date(cur.getTime() + left);
+    left -= avail;
+    cur = next;
+  }
+  return cur;
+}
+// Everything about one ticket's clock.
+function slaInfo(t){
+  const start = slaStartOf(t);
+  if(!start) return null;
+  const due = slaAddHours(start, SLA_HOURS);
+  const done = t.status === 'completed';
+  const end = done ? (dashDate(t.completedAt) || new Date()) : new Date();
+  const used = slaHoursBetween(start, end);
+  const late = end > due;
+  return {start, due, done, used, left: SLA_HOURS - used, late, lateHours: late ? Math.max(0, used - SLA_HOURS) : 0};
+}
+function slaFmtWhen(d){
+  return d ? d.toLocaleString('en-US', {weekday:'short', month:'numeric', day:'numeric', hour:'numeric', minute:'2-digit'}) : '—';
+}
+function slaHrs(h){ return (Math.round(h * 10) / 10).toFixed(h < 10 ? 1 : 0) + 'h'; }
+// Small colored label used in tables, the popup and the report.
+function slaBadge(t){
+  const s = slaInfo(t);
+  if(!s) return '<span class="small-note">—</span>';
+  if(s.done){
+    return s.late
+      ? `<span class="badge" style="background:#fdecea;color:#c0392b;" title="Due ${slaFmtWhen(s.due)}">LATE ${slaHrs(s.lateHours)}</span>`
+      : `<span class="badge badge-done" title="${slaHrs(s.used)} of ${SLA_HOURS}h">ON TIME</span>`;
+  }
+  if(s.late) return `<span class="badge" style="background:#fdecea;color:#c0392b;" title="Was due ${slaFmtWhen(s.due)}">OVERDUE ${slaHrs(s.lateHours)}</span>`;
+  const warn = s.left <= 12;
+  return `<span class="badge ${warn ? 'badge-open' : 'badge-done'}" title="Due ${slaFmtWhen(s.due)}">${slaHrs(Math.max(0, s.left))} left</span>`;
+}
+function chargebackPct(){ const v = parseFloat(loadSettings().chargebackPct); return isNaN(v) ? 0 : v; }
+// Chargeback for a completed, late ticket: % of its invoice amount.
+function ticketChargeback(t, inv){
+  const s = slaInfo(t);
+  if(!s || !s.done || !s.late) return 0;
+  return dashAmount(t, inv || getInvoiceSettings()) * chargebackPct() / 100;
+}
+
+/* ---------- Techs & assignment ---------- */
+// The tech list lives in admin Settings. A tech is matched to their tickets
+// by the email they sign in with (Cloudflare Access login).
+function loadTechs(){ return Array.isArray(loadSettings().techs) ? loadSettings().techs : []; }
+function saveTechs(list){ saveSettings({...loadSettings(), techs: list}); }
+// Everyone who can be picked: the saved list plus anyone already assigned.
+function techOptions(){
+  const list = loadTechs().slice();
+  TICKETS.forEach(t=>{
+    const e = String(t.assignedEmail||'').toLowerCase();
+    if(e && !list.some(x=>x.email === e)) list.push({name: t.assignedTech || e, email: e});
+  });
+  return list.sort((a,b)=>a.name.localeCompare(b.name));
+}
+function addTechFromSettings(){
+  const n = document.getElementById('techName'), e = document.getElementById('techEmail');
+  const name = n.value.trim(), email = normEmail(e.value);
+  if(!name){ showToast('Enter the tech’s name'); return; }
+  if(!email){ showToast('Enter the email the tech signs in with'); return; }
+  const list = loadTechs().filter(x=>x.email !== email);
+  list.push({name, email});
+  list.sort((a,b)=>a.name.localeCompare(b.name));
+  saveTechs(list);
+  n.value = ''; e.value = '';
+  renderTechsList();
+  showToast(name + ' added');
+}
+function removeTech(email){
+  saveTechs(loadTechs().filter(x=>x.email !== email));
+  renderTechsList();
+}
+function renderTechsList(){
+  const el = document.getElementById('techsList');
+  if(!el) return;
+  const list = loadTechs();
+  el.innerHTML = list.length ? list.map(c=>`
+    <div class="contact-row"><span>${esc(c.name)}</span><span class="ph">${esc(c.email)}</span>
+      <button class="btn btn-ghost" onclick="removeTech('${escAttr(c.email)}')">Remove</button></div>`).join('')
+    : '<div class="small-note">No techs yet.</div>';
+}
+function techSelectHtml(id, selected){
+  return `<select id="${id}"><option value="">— Unassigned —</option>${techOptions().map(x=>
+    `<option value="${escAttr(x.email)}" ${x.email === String(selected||'').toLowerCase() ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>`;
+}
+function assignTicketTo(ids, email){
+  if(!isAdminDevice()){ showToast('Only admins can assign tickets'); return 0; }
+  const tech = techOptions().find(x=>x.email === email);
+  let n = 0;
+  ids.forEach(id=>{
+    const t = TICKETS.find(x=>x.ticketId === id);
+    if(!t || String(t.assignedEmail||'') === (email||'')) return;
+    t.assignedTech = tech ? tech.name : '';
+    t.assignedEmail = tech ? tech.email : '';
+    t.assignedAt = tech ? toLocalInputValue(new Date()) : '';
+    t.updatedAt = new Date().toISOString();
+    pushTicketToSheets(t);
+    jobPost({...jobBasePayload(t), action:'jobUpload', files:[], note: tech ? 'Assigned to ' + tech.name : 'Unassigned'});
+    n++;
+  });
+  if(n){ saveTickets(TICKETS); updateCounts(); renderActiveTable(); renderDoneTable(); populateCompletionSelect(); if(cityMap) renderMapMarkers(); if(dashboardVisible()) renderDashboard(); }
+  return n;
+}
+function assignFromDetail(id){
+  const email = document.getElementById('assignSelect').value;
+  if(assignTicketTo([id], email)) showToast(email ? 'Assigned' : 'Unassigned');
+  openDetail(id);
+}
+function assignSelectedRoute(){
+  const sel = document.getElementById('bulkAssignSelect');
+  if(!sel || !selectedRouteIds.length){ showToast('Check the tickets to assign first (Route column)'); return; }
+  if(!sel.value){ showToast('Pick a tech first'); return; }
+  const n = assignTicketTo(selectedRouteIds.slice(), sel.value);
+  showToast(n ? n + ' ticket' + (n > 1 ? 's' : '') + (sel.value ? ' assigned' : ' unassigned') : 'No changes');
+}
+
+// Techs (signed in, not admin) see only the tickets assigned to them.
+function isTechView(){ return !isAdminDevice() && !!loadSettings().accessEmail; }
+function myTickets(){
+  if(!isTechView()) return TICKETS;
+  const me = String(loadSettings().accessEmail).toLowerCase();
+  return TICKETS.filter(t=>String(t.assignedEmail||'').toLowerCase() === me);
+}
+
+/* ---------- Weekly tech report (admin dashboard) ---------- */
+let techWeekOffset = 0; // 0 = this week, -1 = last week …
+function techWeekRange(offset){
+  const now = new Date();
+  const start = new Date(now); start.setHours(0,0,0,0);
+  const back = (start.getDay() + 6) % 7; // days since Monday
+  start.setDate(start.getDate() - back + offset * 7);
+  const end = new Date(start); end.setDate(end.getDate() + 7);
+  return {start, end};
+}
+function techKeyOf(t){
+  if(t.assignedEmail) return {key: String(t.assignedEmail).toLowerCase(), name: t.assignedTech || t.assignedEmail};
+  // Not assigned (e.g. before assignments started): group by who completed it.
+  if(t.status === 'completed' && t.completedBy) return {key: 'by:' + String(t.completedBy).trim().toLowerCase(), name: String(t.completedBy).trim() + ' (not assigned)'};
+  return {key: '~unassigned', name: 'Unassigned'};
+}
+function techWeekData(offset){
+  const {start, end} = techWeekRange(offset);
+  const inv = getInvoiceSettings();
+  const rows = {};
+  const get = k => rows[k.key] = rows[k.key] || {name: k.name, key: k.key, tickets: [], hrs: 0, ft: 0, amt: 0, late: 0, cb: 0, open: 0, overdue: 0};
+  TICKETS.forEach(t=>{
+    const c = dashCompleted(t);
+    if(c && c >= start && c < end){
+      const r = get(techKeyOf(t));
+      const s = slaInfo(t);
+      const amt = dashAmount(t, inv), cb = ticketChargeback(t, inv);
+      r.tickets.push({t, s, amt, cb});
+      r.hrs += parseFloat(t.duration) || 0;
+      r.ft += parseFloat(t.footage) || 0;
+      r.amt += amt;
+      if(s && s.late){ r.late++; r.cb += cb; }
+    }
+    if(t.status === 'open' && offset === 0){
+      const r = get(techKeyOf(t));
+      r.open++;
+      const s = slaInfo(t);
+      if(s && s.late) r.overdue++;
+    }
+  });
+  const list = Object.values(rows).sort((a,b)=> (a.key === '~unassigned') - (b.key === '~unassigned') || a.name.localeCompare(b.name));
+  return {start, end, list};
+}
+function setTechWeek(delta){ techWeekOffset = delta === 0 ? 0 : Math.min(0, techWeekOffset + delta); renderTechReport(); }
+function renderTechReport(){
+  const wrap = document.getElementById('techReport');
+  if(!wrap) return;
+  const {start, end, list} = techWeekData(techWeekOffset);
+  const last = new Date(end.getTime() - 86400000);
+  const label = start.toLocaleDateString('en-US',{month:'short', day:'numeric'}) + ' – ' + last.toLocaleDateString('en-US',{month:'short', day:'numeric', year:'numeric'});
+  document.getElementById('techWeekLabel').textContent = (techWeekOffset === 0 ? 'This week · ' : techWeekOffset === -1 ? 'Last week · ' : '') + label;
+  const pct = chargebackPct();
+  document.getElementById('techCbNote').innerHTML = pct
+    ? `Chargeback: <b>${pct}%</b> of the invoice on each ticket completed after ${SLA_HOURS} business hours (weekends don't count). Change it in Invoice Settings.`
+    : `<span style="color:#c0392b;">Set the chargeback % in Invoice Settings (Completed Log tab) to calculate chargebacks.</span> Late tickets are still flagged.`;
+  if(!list.length){ wrap.innerHTML = '<tr><td class="empty" style="border:none;">No completed tickets this week.</td></tr>'; return; }
+  const tot = list.reduce((a,r)=>({n:a.n + r.tickets.length, hrs:a.hrs + r.hrs, ft:a.ft + r.ft, amt:a.amt + r.amt, late:a.late + r.late, cb:a.cb + r.cb, open:a.open + r.open}), {n:0,hrs:0,ft:0,amt:0,late:0,cb:0,open:0});
+  const fnum = (n, d) => (Math.round(n * Math.pow(10, d||0)) / Math.pow(10, d||0)).toLocaleString('en-US');
+  wrap.innerHTML = `<thead><tr><th>Tech</th><th class="num">Done</th><th class="num">Inv. hrs</th><th class="num">Footage</th><th class="num hide-sm">Invoiced</th><th class="num">Late</th><th class="num">Chargeback</th>${techWeekOffset === 0 ? '<th class="num hide-sm">Open now</th>' : ''}</tr></thead><tbody>` +
+    list.map((r, i)=>`
+      <tr class="click" onclick="var d=document.getElementById('techDet${i}'); d.style.display = d.style.display==='none' ? '' : 'none';">
+        <td><b>${esc(r.name)}</b></td><td class="num">${r.tickets.length}</td><td class="num">${fnum(r.hrs,1)}</td><td class="num">${fnum(r.ft)}</td>
+        <td class="num hide-sm">${dashMoney(r.amt)}</td>
+        <td class="num">${r.late ? `<span style="color:#c0392b;font-weight:700;">${r.late}</span>` : '0'}</td>
+        <td class="num">${r.cb ? `<span style="color:#c0392b;font-weight:700;">${dashMoney(r.cb)}</span>` : '—'}</td>
+        ${techWeekOffset === 0 ? `<td class="num hide-sm">${r.open}${r.overdue ? ` <span style="color:#c0392b;">(${r.overdue} overdue)</span>` : ''}</td>` : ''}
+      </tr>
+      <tr id="techDet${i}" style="display:none;"><td colspan="8" style="background:#f8fafc;">
+        ${r.tickets.length ? r.tickets.map(x=>`<div class="job-row" style="cursor:pointer;" onclick="openDetail('${x.t.ticketId}')">
+          <span class="name"><b>${esc(x.t.incident || x.t.ticketId)}</b> · ${esc(x.t.addrNum)} ${esc(x.t.street)}<br>
+          <span class="job-when">Done ${slaFmtWhen(dashCompleted(x.t))} · ${x.s ? slaHrs(x.s.used) + ' of ' + SLA_HOURS + 'h' : '—'} · ${esc(x.t.duration)||0} hrs · ${esc(x.t.footage)||0} ft · ${dashMoney(x.amt)}</span></span>
+          <span class="links">${slaBadge(x.t)}${x.cb ? '<br><span style="color:#c0392b;font-size:12px;">−' + dashMoney(x.cb) + '</span>' : ''}</span></div>`).join('') : '<div class="small-note">No completed tickets this week.</div>'}
+      </td></tr>`).join('') +
+    `</tbody><tfoot><tr><td><b>Total</b></td><td class="num"><b>${tot.n}</b></td><td class="num"><b>${fnum(tot.hrs,1)}</b></td><td class="num"><b>${fnum(tot.ft)}</b></td><td class="num hide-sm"><b>${dashMoney(tot.amt)}</b></td><td class="num"><b>${tot.late}</b></td><td class="num"><b>${tot.cb ? dashMoney(tot.cb) : '—'}</b></td>${techWeekOffset === 0 ? `<td class="num hide-sm"><b>${tot.open}</b></td>` : ''}</tr></tfoot>`;
+}
+function exportTechWeekCSV(){
+  const {start, end, list} = techWeekData(techWeekOffset);
+  const pct = chargebackPct();
+  const rows = [['Week Start','Tech','Ticket #','Incident #','Address','We Received','Clock Start','Due','Completed At','Business Hrs Used','Late','Invoiced Hrs','Footage','Invoice #','Invoice Amount','Chargeback %','Chargeback']];
+  const d = x => x ? toLocalInputValue(x).replace('T',' ') : '';
+  list.forEach(r=>r.tickets.forEach(x=>{
+    rows.push([d(start).slice(0,10), r.name, x.t.ticketId, x.t.incident||'', ((x.t.addrNum||'')+' '+(x.t.street||'')).trim(), fmt(x.t.weReceived).replace('—',''),
+      x.s ? d(x.s.start) : '', x.s ? d(x.s.due) : '', fmt(x.t.completedAt).replace('—',''), x.s ? x.s.used.toFixed(1) : '', x.s && x.s.late ? 'Yes' : 'No',
+      x.t.duration||'', x.t.footage||'', x.t.invoiceNum||'', x.amt.toFixed(2), x.s && x.s.late ? pct : '', x.cb.toFixed(2)]);
+  }));
+  if(rows.length === 1){ showToast('No completed tickets this week'); return; }
+  const csv = rows.map(r=>r.map(v=>{ const s = String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g,'""') + '"' : s; }).join(',')).join('\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([csv], {type:'text/csv'}));
+  a.download = 'Tech-Week-' + d(start).slice(0,10) + '.csv';
+  document.body.appendChild(a); a.click(); a.remove();
+}
+
+// Clock + assignment block at the top of the ticket popup.
+function slaDetailHtml(t){
+  const s = slaInfo(t);
+  const cb = ticketChargeback(t);
+  const lines = [];
+  if(s) lines.push(`<div><span class="k">48-hr clock:</span> ${slaBadge(t)}</div>
+    <div class="small-note" style="margin:2px 0 6px;">Started ${slaFmtWhen(s.start)} · due ${slaFmtWhen(s.due)} · ${slaHrs(s.used)} of ${SLA_HOURS} business hrs used (weekends don't count)</div>`);
+  if(cb) lines.push(`<div><span class="k">Chargeback:</span> <b style="color:#c0392b;">${dashMoney(cb)}</b> <span class="small-note">(${chargebackPct()}% of ${dashMoney(dashAmount(t, getInvoiceSettings()))})</span></div>`);
+  if(isAdminDevice()){
+    lines.push(`<div style="margin-top:6px;"><span class="k">Assigned tech:</span></div>
+      <div class="settings-row" style="margin-top:4px;">${techSelectHtml('assignSelect', t.assignedEmail)}<button class="btn btn-cyan" onclick="assignFromDetail('${t.ticketId}')">Save</button></div>
+      ${t.assignedAt ? `<div class="small-note" style="margin-top:4px;">Assigned ${fmt(t.assignedAt)}</div>` : ''}
+      ${!techOptions().length ? '<div class="small-note">Add your techs under Sheets Settings → Techs first.</div>' : ''}`);
+  } else if(t.assignedTech){
+    lines.push(`<div><span class="k">Assigned to:</span> ${esc(t.assignedTech)}</div>`);
+  }
+  return lines.length ? `<div class="ticket-summary" style="margin-bottom:12px;">${lines.join('')}</div>` : '';
+}
+
 /* ---------- Completed Log Table ---------- */
 function renderDoneTable(){
   const table = document.getElementById('doneTable');
-  let list = TICKETS.filter(t=>t.status==='completed');
+  let list = myTickets().filter(t=>t.status==='completed');
   if(doneSearchQuery){
     const q = doneSearchQuery.toLowerCase();
     list = list.filter(t=>[t.ticketId,t.incident,t.invoiceNum,t.addrNum,t.street,t.completedBy]
@@ -2938,7 +3268,7 @@ function renderDoneTable(){
     return;
   }
   document.getElementById('doneEmpty').style.display='none';
-  table.querySelector('thead').innerHTML = '<tr><th>Ticket</th><th>Incident</th><th>Invoice #</th><th>Address</th><th>Map</th><th>Completed By</th><th>Completed At</th><th>Hrs</th><th>Footage</th><th></th></tr>';
+  table.querySelector('thead').innerHTML = '<tr><th>Ticket</th><th>Incident</th><th>Invoice #</th><th>Address</th><th>Map</th><th>Completed By</th><th>Completed At</th><th>48-hr Clock</th><th>Hrs</th><th>Footage</th><th></th></tr>';
   table.querySelector('tbody').innerHTML = list.map(t=>`
     <tr${t.emergency==='Yes' ? ' style="background:#f5ecfa;"' : ''}>
       <td class="ticket-id">${t.ticketId}</td>
@@ -2948,6 +3278,7 @@ function renderDoneTable(){
       <td>${mapCell(t)}</td>
       <td>${esc(t.completedBy)}</td>
       <td class="mono" style="font-size:11.5px;">${fmt(t.completedAt)}</td>
+      <td>${slaBadge(t)}</td>
       <td>${esc(t.duration)||'—'}</td>
       <td>${esc(t.footage)||'—'}</td>
       <td><button class="btn btn-ghost" style="min-height:32px;padding:0 12px;font-size:12px;" onclick="openDetail('${t.ticketId}')">View</button></td>
@@ -2987,6 +3318,9 @@ const FIELD_MAP = [
   ['footage','Footage Traced'],
   ['invoiceNum','Invoice #'],
   ['notes','Notes'],
+  ['assignedTech','Assigned Tech'],
+  ['assignedEmail','Assigned Tech Email'],
+  ['assignedAt','Assigned At'],
   ['updatedAt','Updated At']
 ];
 // Ticket -> plain row object keyed by sheet column name. The local image
@@ -3071,6 +3405,7 @@ function toggleSettings(){
   applySignedInUi();
   renderContactsList();
   renderEmailContactsList();
+  renderTechsList();
 }
 function saveAppKey(){
   const key = document.getElementById('appKey').value.trim();
@@ -3123,7 +3458,7 @@ function fetchWithTimeout(url, options, timeoutMs){
 
 // Tracks the version (Updated At) of each ticket the sheet is known to have,
 // so Sync Now only uploads what actually changed instead of every ticket.
-const PUSHED_KEY = 'fiber911_pushed_versions';
+const PUSHED_KEY = 'fiber911_pushed_versions' + STORAGE_SUFFIX;
 function loadPushed(){ try{ return JSON.parse(localStorage.getItem(PUSHED_KEY))||{}; }catch(e){ return {}; } }
 function savePushed(m){ try{ localStorage.setItem(PUSHED_KEY, JSON.stringify(m)); }catch(e){} }
 function ticketVersion(t){ return t.updatedAt || t.createdAt || ''; }
@@ -3437,11 +3772,11 @@ function dashHours(h){
   if(h >= 48) return (h/24).toFixed(1) + ' d';
   return h.toFixed(h < 10 ? 1 : 0) + ' h';
 }
+// Turnaround on the same 48-hr business clock (weekends don't count).
 function dashTurnaround(t){
-  const r = dashReceived(t), c = dashCompleted(t);
-  if(!r || !c) return null;
-  const h = (c - r) / 3600000;
-  return h >= 0 ? h : null;
+  if(!dashCompleted(t)) return null;
+  const s = slaInfo(t);
+  return s ? s.used : null;
 }
 function dashRangeStart(){
   const now = new Date();
@@ -3601,6 +3936,7 @@ function renderDashboard(){
     'Showing ' + dashRangeLabel() + ' · ' + TICKETS.length + ' tickets on this device' +
     (s.lastSyncedAt ? ' · last synced ' + new Date(s.lastSyncedAt).toLocaleString('en-US',{month:'short',day:'numeric',hour:'numeric',minute:'2-digit'}) : '');
   if(empty) return;
+  renderTechReport();
 
   const now = Date.now();
   const inv = getInvoiceSettings();
@@ -3609,7 +3945,7 @@ function renderDashboard(){
 
   /* --- Status (right now) --- */
   const open = TICKETS.filter(t=>t.status !== 'completed');
-  const ageH = t => { const d = dashAgeStart(t); return d ? (now - d) / 3600000 : null; };
+  const ageH = t => { const s = slaInfo(t); return s ? s.used : null; }; // business hours on the 48-hr clock
   const overdue = open.filter(t=>{ const a = ageH(t); return a != null && a > OVERDUE_HOURS; });
   const dueSoon = open.filter(t=>{ const a = ageH(t); return a != null && a > OVERDUE_HOURS - 24 && a <= OVERDUE_HOURS; });
   const emerg = open.filter(t=>t.emergency === 'Yes');
@@ -4177,6 +4513,14 @@ function toggleAdminDevice(){
 }
 
 /* ---------- Init ---------- */
+// Make a sub-folder copy (e.g. /tec/) obvious, so nobody mistakes it for the live app.
+if(STORAGE_NS){
+  document.title = '[' + STORAGE_NS.toUpperCase() + '] ' + document.title;
+  const tag = document.createElement('div');
+  tag.textContent = STORAGE_NS.toUpperCase() + ' COPY — separate data';
+  tag.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:10px;z-index:9999;background:#c0392b;color:#fff;font:700 12px Arial,sans-serif;padding:5px 12px;border-radius:14px;pointer-events:none;opacity:.92;';
+  document.body.appendChild(tag);
+}
 applyAdminVisibility();
 loadSignedInUser();
 renderIntakeSiteMapSlots();
