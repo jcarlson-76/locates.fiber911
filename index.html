@@ -2104,6 +2104,21 @@ function pushInvoiceToDrive(t, inv, invoiceNum, hours, footage, hoursAmount, foo
     .catch(e=>logDebug('Invoice PDF Drive save failed for '+t.ticketId+': '+e.message));
 }
 
+// Invoice numbers always continue from the highest one already used on any
+// ticket (or the saved "next" setting, whichever is higher), so each new
+// completion gets the next number after the last one.
+function highestInvoiceNum(){
+  let m = 0;
+  TICKETS.forEach(x=>{ const mm = String(x.invoiceNum||'').match(/(\d{4,})/); if(mm) m = Math.max(m, parseInt(mm[1],10)); });
+  return m;
+}
+function allocateInvoiceNum(t){
+  const inv = getInvoiceSettings();
+  const n = Math.max(inv.nextInvoiceNum, highestInvoiceNum() + 1);
+  saveSettings({...loadSettings(), nextInvoiceNum: n + 1});
+  return 'INV-' + n + (t.emergency==='Yes' ? '-E' : '');
+}
+
 function generateInvoicePDF(ticketId){
   const t = TICKETS.find(x=>x.ticketId===ticketId);
   if(!t){ showToast('Ticket not found'); return; }
@@ -2111,11 +2126,10 @@ function generateInvoicePDF(ticketId){
 
   let invoiceNum = t.invoiceNum;
   if(!invoiceNum){
-    invoiceNum = 'INV-' + inv.nextInvoiceNum + (t.emergency==='Yes' ? '-E' : '');
+    invoiceNum = allocateInvoiceNum(t);
     t.invoiceNum = invoiceNum;
     t.updatedAt = new Date().toISOString();
     saveTickets(TICKETS);
-    saveSettings({...loadSettings(), nextInvoiceNum: inv.nextInvoiceNum + 1});
     renderDoneTable();
     pushTicketToSheets(t);
   }
@@ -2402,7 +2416,7 @@ async function completeTicket(){
   t.completedAt = document.getElementById('c_completedAt').value || toLocalInputValue(new Date());
   t.duration = val('c_duration');
   t.footage = val('c_footage');
-  t.invoiceNum = val('c_invoiceNum');
+  t.invoiceNum = val('c_invoiceNum') || allocateInvoiceNum(t); // typed/parsed number wins; otherwise next in sequence
   t.notes = val('c_notes');
   t.updatedAt = new Date().toISOString();
   saveTickets(TICKETS);
@@ -2422,7 +2436,7 @@ async function completeTicket(){
     JOB_AWAIT_REPORT[t.ticketId] = Date.now();
     jobScheduleRefresh(t.ticketId, [10000, 25000, 45000, 75000, 120000]);
   }
-  if(confirm('Ticket marked complete. Generate the invoice now?')) generateInvoicePDF(t.ticketId);
+  // Invoices are NOT created automatically — use "Generate Invoice" on the ticket when you want one.
 }
 
 /* ---------- Job File: one Drive folder per Incident # ---------- */
