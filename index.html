@@ -557,7 +557,10 @@
           <div class="field"><label>Default Contact Email</label><input type="text" id="inv_defaultContactEmail"></div>
           <div class="field"><label>Hourly Rate ($)</label><input type="number" step="0.01" id="inv_hourlyRate"></div>
           <div class="field"><label>Footage Rate ($/ft)</label><input type="number" step="0.01" id="inv_footageRate"></div>
-          <div class="field"><label>Late Chargeback (% of invoice)</label><input type="number" step="0.1" min="0" max="100" id="inv_chargebackPct" placeholder="e.g. 10"></div>
+          <div class="field"><label>Tech Pay — Hourly ($/hr)</label><input type="number" step="0.01" min="0" id="inv_techHourlyRate" placeholder="30"></div>
+          <div class="field"><label>Tech Pay — Footage ($/ft)</label><input type="number" step="0.01" min="0" id="inv_techFootageRate" placeholder="0.30"></div>
+          <div class="field"><label>Late Deduction (% of tech's pay on that ticket)</label><input type="number" step="0.1" min="0" max="100" id="inv_chargebackPct" placeholder="e.g. 25"></div>
+          <div class="field"><label>Late Deduction — flat $ per late ticket</label><input type="number" step="0.01" min="0" id="inv_lateFlat" placeholder="0"></div>
           <div class="field"><label>Bid #</label><input type="text" id="inv_bidNumber"></div>
           <div class="field"><label>Next Invoice # (numeric part)</label><input type="number" id="inv_nextInvoiceNum"></div>
         </div>
@@ -654,7 +657,31 @@
         </div>
         <div class="small-note" id="techCbNote" style="margin:6px 0 10px;"></div>
         <div class="table-wrap"><table class="dash-table" id="techReport"></table></div>
-        <div class="small-note" style="margin-top:8px;">Tickets completed Monday–Sunday, by assigned tech. Tap a tech to see their tickets.</div>
+        <div class="small-note" style="margin-top:8px;">Tickets completed Saturday–Friday (weekend work counts toward the week ending that Friday), by assigned tech. Tap a tech to see their tickets.</div>
+      </div>
+
+      <div class="card">
+        <h2>Tech pay</h2>
+        <div class="hint" style="margin-bottom:4px;">Same week as the Tech report above — use its week buttons. Gross pay = hours × tech hourly rate + footage × tech footage rate; late deductions come out of it.</div>
+        <div class="small-note" id="techPayRates" style="margin:6px 0 10px;"></div>
+        <div class="table-wrap"><table class="dash-table" id="techPay"></table></div>
+        <div class="small-note" style="margin-top:8px;">Tap a tech to see each ticket's pay and deduction. <b>PDF</b> makes that tech's weekly pay statement to download or send. Export CSV above includes tech pay, deduction and net pay per ticket.</div>
+      </div>
+
+      <div class="card">
+        <h2>Administration charges</h2>
+        <div class="hint" style="margin-bottom:4px;">Managers paid for overseeing the account — a % of profit (invoiced minus tech pay), or a flat fee per completed locate. Comes out of Fiber911's profit, not the techs' pay. Same week as the Tech report above.</div>
+        <div class="table-wrap"><table class="dash-table" id="mgrFees"></table></div>
+        <div class="settings-row" style="margin-top:10px;flex-wrap:wrap;gap:6px;">
+          <input type="text" id="mgrName" placeholder="Manager name" style="min-width:140px;flex:1;">
+          <select id="mgrType" style="min-width:150px;">
+            <option value="pct">% of profit</option>
+            <option value="flat">$ per locate</option>
+          </select>
+          <input type="number" id="mgrValue" step="0.01" min="0" placeholder="e.g. 5" style="width:90px;">
+          <button class="btn btn-cyan" onclick="addManager()">Add manager</button>
+        </div>
+        <div class="small-note" style="margin-top:8px;">Fees count every locate completed that week, by any tech. Tap <b>Edit</b> to change a rate, <b>PDF</b> for that manager's weekly statement.</div>
       </div>
 
       <div class="dash-section">Invoicing &amp; revenue</div>
@@ -2034,7 +2061,10 @@ function getInvoiceSettings(){
     hourlyRate: s.hourlyRate!=null ? s.hourlyRate : 100,
     footageRate: s.footageRate!=null ? s.footageRate : 1,
     bidNumber: s.bidNumber || '21-0114R4',
-    nextInvoiceNum: s.nextInvoiceNum!=null ? s.nextInvoiceNum : 13700
+    nextInvoiceNum: s.nextInvoiceNum!=null ? s.nextInvoiceNum : 13700,
+    techHourlyRate: s.techHourlyRate!=null ? s.techHourlyRate : 30,
+    techFootageRate: s.techFootageRate!=null ? s.techFootageRate : 0.30,
+    lateFlat: s.lateFlat!=null ? s.lateFlat : 0
   };
 }
 function saveInvoiceSettingsForm(){
@@ -2055,8 +2085,12 @@ function saveInvoiceSettingsForm(){
     footageRate: parseFloat(get('inv_footageRate')) || 0,
     bidNumber: get('inv_bidNumber'),
     nextInvoiceNum: parseInt(get('inv_nextInvoiceNum'), 10) || 13700,
-    chargebackPct: parseFloat(get('inv_chargebackPct')) || 0
+    chargebackPct: parseFloat(get('inv_chargebackPct')) || 0,
+    techHourlyRate: get('inv_techHourlyRate') === '' ? 30 : (parseFloat(get('inv_techHourlyRate')) || 0),
+    techFootageRate: get('inv_techFootageRate') === '' ? 0.30 : (parseFloat(get('inv_techFootageRate')) || 0),
+    lateFlat: parseFloat(get('inv_lateFlat')) || 0
   });
+  if(typeof renderTechReport === 'function') renderTechReport();
   showToast('Invoice settings saved');
 }
 function toggleInvoiceSettings(){
@@ -2080,6 +2114,9 @@ function toggleInvoiceSettings(){
     document.getElementById('inv_bidNumber').value = inv.bidNumber;
     document.getElementById('inv_nextInvoiceNum').value = inv.nextInvoiceNum;
     document.getElementById('inv_chargebackPct').value = chargebackPct() || '';
+    document.getElementById('inv_techHourlyRate').value = inv.techHourlyRate;
+    document.getElementById('inv_techFootageRate').value = inv.techFootageRate;
+    document.getElementById('inv_lateFlat').value = inv.lateFlat || '';
   }
 }
 
@@ -3074,12 +3111,29 @@ function slaBadge(t){
   return `<span class="badge ${warn ? 'badge-open' : 'badge-done'}" title="Due ${slaFmtWhen(s.due)}">${slaHrs(Math.max(0, s.left))} left</span>`;
 }
 function chargebackPct(){ const v = parseFloat(loadSettings().chargebackPct); return isNaN(v) ? 0 : v; }
-// Chargeback for a completed, late ticket: % of its invoice amount.
+// What the tech earns on a ticket: tech $/hr x hours + tech $/ft x footage.
+function techPayAmount(t, inv){
+  inv = inv || getInvoiceSettings();
+  return (parseFloat(t.duration)||0) * inv.techHourlyRate + (parseFloat(t.footage)||0) * inv.techFootageRate;
+}
+// Late deduction for a completed, late ticket, taken from the tech's pay:
+// % of the tech's pay on that ticket, plus any flat $ per late ticket —
+// never more than the tech earned on that ticket.
 function ticketChargeback(t, inv){
   const s = slaInfo(t);
   if(!s || !s.done || !s.late) return 0;
-  return dashAmount(t, inv || getInvoiceSettings()) * chargebackPct() / 100;
+  inv = inv || getInvoiceSettings();
+  const pay = techPayAmount(t, inv);
+  return Math.min(pay, pay * chargebackPct() / 100 + (parseFloat(inv.lateFlat) || 0));
 }
+function lateDeductionText(){
+  const pct = chargebackPct(), flat = parseFloat(getInvoiceSettings().lateFlat) || 0;
+  const parts = [];
+  if(pct) parts.push(pct + '% of the tech\'s pay on the ticket');
+  if(flat) parts.push(dashMoney2(flat) + ' flat');
+  return parts.join(' + ');
+}
+function dashMoney2(n){ return '$' + (Math.round(n * 100) / 100).toLocaleString('en-US', {minimumFractionDigits:2, maximumFractionDigits:2}); }
 
 /* ---------- Techs & assignment ---------- */
 // The tech list lives in admin Settings. A tech is matched to their tickets
@@ -3186,14 +3240,15 @@ function techWeekData(offset){
   const {start, end} = techWeekRange(offset);
   const inv = getInvoiceSettings();
   const rows = {};
-  const get = k => rows[k.key] = rows[k.key] || {name: k.name, key: k.key, tickets: [], hrs: 0, ft: 0, amt: 0, late: 0, cb: 0, open: 0, overdue: 0};
+  const get = k => rows[k.key] = rows[k.key] || {name: k.name, key: k.key, tickets: [], hrs: 0, ft: 0, amt: 0, pay: 0, late: 0, cb: 0, open: 0, overdue: 0};
   TICKETS.forEach(t=>{
     const c = dashCompleted(t);
     if(c && c >= start && c < end){
       const r = get(techKeyOf(t));
       const s = slaInfo(t);
-      const amt = dashAmount(t, inv), cb = ticketChargeback(t, inv);
-      r.tickets.push({t, s, amt, cb});
+      const amt = dashAmount(t, inv), cb = ticketChargeback(t, inv), pay = techPayAmount(t, inv);
+      r.tickets.push({t, s, amt, cb, pay});
+      r.pay += pay;
       r.hrs += parseFloat(t.duration) || 0;
       r.ft += parseFloat(t.footage) || 0;
       r.amt += amt;
@@ -3217,14 +3272,16 @@ function renderTechReport(){
   const last = new Date(end.getTime() - 86400000);
   const label = start.toLocaleDateString('en-US',{month:'short', day:'numeric'}) + ' – ' + last.toLocaleDateString('en-US',{month:'short', day:'numeric', year:'numeric'});
   document.getElementById('techWeekLabel').textContent = (techWeekOffset === 0 ? 'This week · ' : techWeekOffset === -1 ? 'Last week · ' : '') + 'Week ending Fri ' + last.toLocaleDateString('en-US',{month:'short', day:'numeric', year:'numeric'}) + ' (Sat ' + start.toLocaleDateString('en-US',{month:'short', day:'numeric'}) + ' – Fri; weekend work counts toward this week)';
-  const pct = chargebackPct();
-  document.getElementById('techCbNote').innerHTML = pct
-    ? `Chargeback: <b>${pct}%</b> of the invoice on each ticket completed after ${SLA_HOURS} business hours (weekends don't count). Change it in Invoice Settings.`
-    : `<span style="color:#c0392b;">Set the chargeback % in Invoice Settings (Completed Log tab) to calculate chargebacks.</span> Late tickets are still flagged.`;
+  const cbText = lateDeductionText();
+  document.getElementById('techCbNote').innerHTML = cbText
+    ? `Late deduction: <b>${cbText}</b>, on each ticket completed after ${SLA_HOURS} business hours (weekends don't count) — taken out in Tech Pay below. Change it in Invoice Settings.`
+    : `<span style="color:#c0392b;">Set the late deduction in Invoice Settings (Completed Log tab) to calculate deductions.</span> Late tickets are still flagged.`;
+  renderTechPay(list);
+  renderManagerFees(list);
   if(!list.length){ wrap.innerHTML = '<tr><td class="empty" style="border:none;">No completed tickets this week.</td></tr>'; return; }
   const tot = list.reduce((a,r)=>({n:a.n + r.tickets.length, hrs:a.hrs + r.hrs, ft:a.ft + r.ft, amt:a.amt + r.amt, late:a.late + r.late, cb:a.cb + r.cb, open:a.open + r.open}), {n:0,hrs:0,ft:0,amt:0,late:0,cb:0,open:0});
   const fnum = (n, d) => (Math.round(n * Math.pow(10, d||0)) / Math.pow(10, d||0)).toLocaleString('en-US');
-  wrap.innerHTML = `<thead><tr><th>Tech</th><th class="num">Done</th><th class="num">Inv. hrs</th><th class="num">Footage</th><th class="num hide-sm">Invoiced</th><th class="num">Late</th><th class="num">Chargeback</th>${techWeekOffset === 0 ? '<th class="num hide-sm">Open now</th>' : ''}</tr></thead><tbody>` +
+  wrap.innerHTML = `<thead><tr><th>Tech</th><th class="num">Done</th><th class="num">Inv. hrs</th><th class="num">Footage</th><th class="num hide-sm">Invoiced</th><th class="num">Late</th><th class="num">Late ded.</th>${techWeekOffset === 0 ? '<th class="num hide-sm">Open now</th>' : ''}</tr></thead><tbody>` +
     list.map((r, i)=>`
       <tr class="click" onclick="var d=document.getElementById('techDet${i}'); d.style.display = d.style.display==='none' ? '' : 'none';">
         <td><b>${esc(r.name)}</b></td><td class="num">${r.tickets.length}</td><td class="num">${fnum(r.hrs,1)}</td><td class="num">${fnum(r.ft)}</td>
@@ -3241,15 +3298,249 @@ function renderTechReport(){
       </td></tr>`).join('') +
     `</tbody><tfoot><tr><td><b>Total</b></td><td class="num"><b>${tot.n}</b></td><td class="num"><b>${fnum(tot.hrs,1)}</b></td><td class="num"><b>${fnum(tot.ft)}</b></td><td class="num hide-sm"><b>${dashMoney(tot.amt)}</b></td><td class="num"><b>${tot.late}</b></td><td class="num"><b>${tot.cb ? dashMoney(tot.cb) : '—'}</b></td>${techWeekOffset === 0 ? `<td class="num hide-sm"><b>${tot.open}</b></td>` : ''}</tr></tfoot>`;
 }
+// Tech Pay — same week and techs as the Tech report, at the techs' rates,
+// with late deductions taken out.
+function renderTechPay(list){
+  const wrap = document.getElementById('techPay');
+  if(!wrap) return;
+  const inv = getInvoiceSettings();
+  const rateEl = document.getElementById('techPayRates');
+  if(rateEl) rateEl.innerHTML = `Tech rates: <b>${dashMoney2(inv.techHourlyRate)}/hr</b> and <b>${dashMoney2(inv.techFootageRate)}/ft</b>${lateDeductionText() ? ' · late deduction: <b>' + lateDeductionText() + '</b>' : ''}. Change them in Invoice Settings (Completed Log tab).`;
+  if(!list.length){ wrap.innerHTML = '<tr><td class="empty" style="border:none;">No completed tickets this week.</td></tr>'; return; }
+  const fnum = (n, d) => (Math.round(n * Math.pow(10, d||0)) / Math.pow(10, d||0)).toLocaleString('en-US');
+  const tot = list.reduce((a,r)=>({n:a.n + r.tickets.length, hrs:a.hrs + r.hrs, ft:a.ft + r.ft, pay:a.pay + r.pay, late:a.late + r.late, cb:a.cb + r.cb, amt:a.amt + r.amt}), {n:0,hrs:0,ft:0,pay:0,late:0,cb:0,amt:0});
+  wrap.innerHTML = `<thead><tr><th>Tech</th><th class="num">Done</th><th class="num">Hrs pay</th><th class="num">Footage pay</th><th class="num">Gross pay</th><th class="num">Late</th><th class="num">Deduction</th><th class="num">Net pay</th><th></th></tr></thead><tbody>` +
+    list.map((r, i)=>{
+      const hp = r.hrs * inv.techHourlyRate, fp = r.ft * inv.techFootageRate;
+      return `
+      <tr class="click" onclick="var d=document.getElementById('techPayDet${i}'); d.style.display = d.style.display==='none' ? '' : 'none';">
+        <td><b>${esc(r.name)}</b></td><td class="num">${r.tickets.length}</td>
+        <td class="num">${dashMoney2(hp)}<div class="small-note">${fnum(r.hrs,1)} hrs</div></td>
+        <td class="num">${dashMoney2(fp)}<div class="small-note">${fnum(r.ft)} ft</div></td>
+        <td class="num">${dashMoney2(r.pay)}</td>
+        <td class="num">${r.late ? `<span style="color:#c0392b;font-weight:700;">${r.late}</span>` : '0'}</td>
+        <td class="num">${r.cb ? `<span style="color:#c0392b;font-weight:700;">−${dashMoney2(r.cb)}</span>` : '—'}</td>
+        <td class="num"><b>${dashMoney2(r.pay - r.cb)}</b></td>
+        <td class="num"><button class="btn btn-cyan" style="padding:4px 10px;font-size:12px;" onclick="event.stopPropagation(); techPayPdf(${i})">PDF</button></td>
+      </tr>
+      <tr id="techPayDet${i}" style="display:none;"><td colspan="9" style="background:#f8fafc;">
+        ${r.tickets.map(x=>`<div class="job-row" style="cursor:pointer;" onclick="openDetail('${x.t.ticketId}')">
+          <span class="name"><b>${esc(x.t.incident || x.t.ticketId)}</b> · ${esc(x.t.addrNum)} ${esc(x.t.street)}<br>
+          <span class="job-when">Done ${slaFmtWhen(dashCompleted(x.t))} · ${esc(x.t.duration)||0} hrs · ${esc(x.t.footage)||0} ft · pay ${dashMoney2(x.pay)}</span></span>
+          <span class="links">${slaBadge(x.t)}${x.cb ? '<br><span style="color:#c0392b;font-size:12px;">−' + dashMoney2(x.cb) + '</span>' : ''}<br><b>${dashMoney2(x.pay - x.cb)}</b></span></div>`).join('')}
+      </td></tr>`; }).join('') +
+    `</tbody><tfoot><tr><td><b>Total</b></td><td class="num"><b>${tot.n}</b></td><td class="num"><b>${dashMoney2(tot.hrs * inv.techHourlyRate)}</b></td><td class="num"><b>${dashMoney2(tot.ft * inv.techFootageRate)}</b></td><td class="num"><b>${dashMoney2(tot.pay)}</b></td><td class="num"><b>${tot.late}</b></td><td class="num"><b>${tot.cb ? '−' + dashMoney2(tot.cb) : '—'}</b></td><td class="num"><b>${dashMoney2(tot.pay - tot.cb)}</b></td><td></td></tr>
+    <tr><td colspan="9" class="small-note" style="text-align:right;">Invoiced ${dashMoney(tot.amt)} · tech net pay ${dashMoney(tot.pay - tot.cb)}${mgrWeekTotal(list) ? ' · admin charges ' + dashMoney(mgrWeekTotal(list)) : ''} · Fiber911 keeps <b>${dashMoney(tot.amt - (tot.pay - tot.cb) - mgrWeekTotal(list))}</b></td></tr></tfoot>`;
+}
+/* ---------- Weekly tech pay statement (PDF) ---------- */
+// jsPDF + AutoTable load only the first time a statement is made.
+function loadScriptOnce(src){
+  return new Promise((res, rej)=>{
+    if(document.querySelector('script[data-src="'+src+'"]')) return res();
+    const s = document.createElement('script'); s.src = src; s.dataset.src = src;
+    s.onload = ()=>res(); s.onerror = ()=>rej(new Error('Could not load '+src));
+    document.head.appendChild(s);
+  });
+}
+async function ensurePdfLib(){
+  if(!(window.jspdf && window.jspdf.jsPDF)) await loadScriptOnce('https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js');
+  const probe = new window.jspdf.jsPDF();
+  if(typeof probe.autoTable !== 'function') await loadScriptOnce('https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js');
+  return window.jspdf.jsPDF;
+}
+async function techPayPdf(i){
+  const {start, end, list} = techWeekData(techWeekOffset);
+  const r = list[i];
+  if(!r || !r.tickets.length){ showToast('No completed locates for this tech this week'); return; }
+  showToast('Making PDF…');
+  let JsPDF;
+  try{ JsPDF = await ensurePdfLib(); }catch(e){ showToast('PDF tool did not load — check connection'); logDebug('techPayPdf: '+e.message); return; }
+  const inv = getInvoiceSettings();
+  const last = new Date(end.getTime() - 86400000);
+  const md = d => d.toLocaleDateString('en-US', {month:'short', day:'numeric', year:'numeric'});
+  const ymd = d => toLocalInputValue(d).slice(0,10);
+  const doc = new JsPDF({unit:'pt', format:'letter'});
+  const W = doc.internal.pageSize.getWidth();
+  const navy = [27, 42, 74], cyan = [0, 168, 204];
+  doc.setFillColor(...navy); doc.rect(0, 0, W, 64, 'F');
+  doc.setTextColor(255,255,255); doc.setFont('helvetica','bold'); doc.setFontSize(18);
+  doc.text(inv.companyName || 'Precision Networks', 40, 30);
+  doc.setFontSize(11); doc.setFont('helvetica','normal');
+  doc.text('Fiber911 LLC · Weekly Tech Pay Statement', 40, 48);
+  doc.setTextColor(0,0,0);
+  doc.setFont('helvetica','bold'); doc.setFontSize(14);
+  doc.text(String(r.name).replace(/\s*\(not assigned\)$/,''), 40, 94);
+  doc.setFont('helvetica','normal'); doc.setFontSize(10);
+  doc.text('Week ending Friday ' + md(last) + '  (Sat ' + md(start) + ' – Fri ' + md(last) + ')', 40, 110);
+  doc.text('Rates: ' + dashMoney2(inv.techHourlyRate) + '/hr · ' + dashMoney2(inv.techFootageRate) + '/ft', 40, 124);
+  doc.text('Generated ' + new Date().toLocaleString('en-US'), W - 40, 94, {align:'right'});
+
+  const rows = r.tickets.slice().sort((a,b)=>(dashCompleted(a.t)||0) - (dashCompleted(b.t)||0)).map(x=>{
+    const c = dashCompleted(x.t);
+    return [c ? c.toLocaleDateString('en-US',{month:'numeric', day:'numeric'}) : '', x.t.incident || x.t.ticketId,
+      ((x.t.addrNum||'') + ' ' + (x.t.street||'')).trim(), String(parseFloat(x.t.duration)||0), String(parseFloat(x.t.footage)||0),
+      dashMoney2(x.pay), x.s && x.s.late ? 'Late' : 'On time', x.cb ? '-' + dashMoney2(x.cb) : '', dashMoney2(x.pay - x.cb)];
+  });
+  doc.autoTable({
+    startY: 140,
+    head: [['Done','Incident #','Address','Hrs','Ft','Pay','48-hr','Deduction','Net']],
+    body: rows,
+    foot: [['', r.tickets.length + ' locates', '', String(Math.round(r.hrs*10)/10), String(Math.round(r.ft)), dashMoney2(r.pay), r.late ? r.late + ' late' : '', r.cb ? '-' + dashMoney2(r.cb) : '', dashMoney2(r.pay - r.cb)]],
+    styles: {fontSize: 9, cellPadding: 4},
+    headStyles: {fillColor: navy, textColor: 255},
+    footStyles: {fillColor: [235, 243, 250], textColor: 20, fontStyle: 'bold'},
+    columnStyles: {3:{halign:'right'}, 4:{halign:'right'}, 5:{halign:'right'}, 7:{halign:'right', textColor:[192,57,43]}, 8:{halign:'right'}},
+    didParseCell: d => { if(d.section === 'body' && d.column.index === 6 && d.cell.raw === 'Late') d.cell.styles.textColor = [192,57,43]; if(d.section !== 'body' && [3,4,5,7,8].includes(d.column.index)) d.cell.styles.halign = 'right'; },
+    margin: {left: 40, right: 40}
+  });
+  let y = doc.lastAutoTable.finalY + 24;
+  if(y > doc.internal.pageSize.getHeight() - 150){ doc.addPage(); y = 60; }
+  const line = (label, val, bold, color) => {
+    doc.setFont('helvetica', bold ? 'bold' : 'normal'); doc.setFontSize(bold ? 13 : 11);
+    doc.setTextColor(...(color || [0,0,0]));
+    doc.text(label, W - 230, y); doc.text(val, W - 40, y, {align:'right'}); y += bold ? 22 : 18;
+  };
+  line('Hours pay (' + (Math.round(r.hrs*10)/10) + ' hrs)', dashMoney2(r.hrs * inv.techHourlyRate));
+  line('Footage pay (' + Math.round(r.ft) + ' ft)', dashMoney2(r.ft * inv.techFootageRate));
+  line('Gross pay', dashMoney2(r.pay));
+  line('Late deductions (' + r.late + ')', r.cb ? '-' + dashMoney2(r.cb) : dashMoney2(0), false, r.cb ? [192,57,43] : null);
+  doc.setDrawColor(...cyan); doc.setLineWidth(1.5); doc.line(W - 230, y - 10, W - 40, y - 10); y += 6;
+  line('NET PAY', dashMoney2(r.pay - r.cb), true);
+  doc.setTextColor(90,90,90); doc.setFont('helvetica','normal'); doc.setFontSize(8.5);
+  const rule = 'Late = completed more than ' + SLA_HOURS + ' business hours after receipt (weekends don\'t count; Friday/weekend tickets resume Monday 12:01 AM).'
+    + (lateDeductionText() ? ' Late deduction: ' + lateDeductionText() + '.' : ' No late deduction rate set.');
+  doc.text(doc.splitTextToSize(rule, W - 80), 40, Math.max(y + 10, doc.internal.pageSize.getHeight() - 60));
+
+  const safe = String(r.name).replace(/\s*\(not assigned\)$/,'').replace(/[^A-Za-z0-9]+/g,'-').replace(/^-|-$/g,'');
+  const fname = 'Pay-' + safe + '-week-ending-' + ymd(last) + '.pdf';
+  const blob = doc.output('blob');
+  const file = new File([blob], fname, {type:'application/pdf'});
+  // On phones, open the share sheet (text, email, save to Files); otherwise download.
+  if(navigator.canShare && navigator.canShare({files:[file]})){
+    try{ await navigator.share({files:[file], title: fname}); return; }catch(e){ if(e && e.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = fname;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 60000);
+  showToast('PDF saved: ' + fname);
+}
+/* ---------- Administration charges (managers) ---------- */
+// Each manager: {id, name, type:'pct'|'flat', value}. 'pct' = % of the week's
+// invoiced amount; 'flat' = $ per completed locate. Saved on the admin device.
+function loadManagers(){ const m = loadSettings().managers; return Array.isArray(m) ? m : []; }
+function saveManagers(list){ saveSettings({...loadSettings(), managers: list}); }
+function mgrRateText(m){ return m.type === 'flat' ? dashMoney2(m.value) + ' per locate' : m.value + '% of profit'; }
+// Profit on a locate = invoiced − what the tech nets (late deductions stay with Fiber911).
+// The admin charge comes out of that profit — never out of the tech's pay.
+function ticketProfit(x){ return x.amt - (x.pay - x.cb); }
+function mgrTicketFee(m, x){ return m.type === 'flat' ? (parseFloat(m.value)||0) : Math.max(0, ticketProfit(x)) * (parseFloat(m.value)||0) / 100; }
+function weekTicketsFlat(list){ const out = []; list.forEach(r=>r.tickets.forEach(x=>out.push({...x, techName: r.name}))); return out; }
+function mgrFeeForWeek(m, list){ return weekTicketsFlat(list).reduce((a,x)=>a + mgrTicketFee(m, x), 0); }
+function mgrWeekTotal(list){ return loadManagers().reduce((a,m)=>a + mgrFeeForWeek(m, list), 0); }
+function addManager(){
+  const name = document.getElementById('mgrName').value.trim();
+  const type = document.getElementById('mgrType').value;
+  const value = parseFloat(document.getElementById('mgrValue').value);
+  if(!name){ showToast('Enter the manager\'s name'); return; }
+  if(isNaN(value) || value < 0){ showToast('Enter the % or $ per locate'); return; }
+  const list = loadManagers();
+  list.push({id: 'm' + Date.now(), name, type, value});
+  saveManagers(list);
+  document.getElementById('mgrName').value = ''; document.getElementById('mgrValue').value = '';
+  showToast(name + ' added');
+  renderTechReport();
+}
+function editManager(id){
+  const list = loadManagers(); const m = list.find(x=>x.id===id); if(!m) return;
+  const v = prompt('New rate for ' + m.name + (m.type === 'flat' ? ' ($ per locate):' : ' (% of invoiced):'), m.value);
+  if(v === null) return;
+  const n = parseFloat(v); if(isNaN(n) || n < 0){ showToast('Not a valid number'); return; }
+  m.value = n; saveManagers(list); renderTechReport(); showToast('Rate updated');
+}
+function removeManager(id){
+  const list = loadManagers(); const m = list.find(x=>x.id===id); if(!m) return;
+  if(!confirm('Remove ' + m.name + ' from administration charges?')) return;
+  saveManagers(list.filter(x=>x.id!==id)); renderTechReport();
+}
+function renderManagerFees(list){
+  const wrap = document.getElementById('mgrFees');
+  if(!wrap) return;
+  const mgrs = loadManagers();
+  if(!mgrs.length){ wrap.innerHTML = '<tr><td class="empty" style="border:none;">No managers yet — add one below.</td></tr>'; return; }
+  const all = weekTicketsFlat(list);
+  const inv = all.reduce((a,x)=>a + ticketProfit(x), 0); // week's profit before admin charges
+  let tot = 0;
+  wrap.innerHTML = `<thead><tr><th>Manager</th><th>Rate</th><th class="num">Locates</th><th class="num hide-sm">Profit</th><th class="num">Admin charge</th><th></th></tr></thead><tbody>` +
+    mgrs.map((m, i)=>{ const fee = mgrFeeForWeek(m, list); tot += fee; return `<tr>
+      <td><b>${esc(m.name)}</b></td><td>${esc(mgrRateText(m))}</td><td class="num">${all.length}</td><td class="num hide-sm">${dashMoney(inv)}</td>
+      <td class="num"><b>${dashMoney2(fee)}</b></td>
+      <td class="num" style="white-space:nowrap;"><button class="btn btn-cyan" style="padding:4px 10px;font-size:12px;" onclick="managerPdf(${i})">PDF</button>
+        <button class="btn btn-ghost" style="padding:4px 8px;font-size:12px;" onclick="editManager('${m.id}')">Edit</button>
+        <button class="btn btn-ghost" style="padding:4px 8px;font-size:12px;color:#c0392b;" onclick="removeManager('${m.id}')">✕</button></td></tr>`; }).join('') +
+    `</tbody><tfoot><tr><td><b>Total</b></td><td></td><td class="num"><b>${all.length}</b></td><td class="num hide-sm"><b>${dashMoney(inv)}</b></td><td class="num"><b>${dashMoney2(tot)}</b></td><td></td></tr></tfoot>`;
+}
+// PDF + sharing helper shared by pay statements.
+async function shareOrDownloadPdf(doc, fname){
+  const blob = doc.output('blob');
+  const file = new File([blob], fname, {type:'application/pdf'});
+  if(navigator.canShare && navigator.canShare({files:[file]})){
+    try{ await navigator.share({files:[file], title: fname}); return; }catch(e){ if(e && e.name === 'AbortError') return; }
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = fname;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(()=>URL.revokeObjectURL(a.href), 60000);
+  showToast('PDF saved: ' + fname);
+}
+async function managerPdf(i){
+  const {start, end, list} = techWeekData(techWeekOffset);
+  const m = loadManagers()[i]; if(!m) return;
+  const all = weekTicketsFlat(list).sort((a,b)=>(dashCompleted(a.t)||0) - (dashCompleted(b.t)||0));
+  if(!all.length){ showToast('No completed locates this week'); return; }
+  showToast('Making PDF…');
+  let JsPDF;
+  try{ JsPDF = await ensurePdfLib(); }catch(e){ showToast('PDF tool did not load — check connection'); return; }
+  const inv = getInvoiceSettings();
+  const last = new Date(end.getTime() - 86400000);
+  const md = d => d.toLocaleDateString('en-US', {month:'short', day:'numeric', year:'numeric'});
+  const doc = new JsPDF({unit:'pt', format:'letter'});
+  const W = doc.internal.pageSize.getWidth(), navy = [27,42,74], cyan = [0,168,204];
+  doc.setFillColor(...navy); doc.rect(0, 0, W, 64, 'F');
+  doc.setTextColor(255,255,255); doc.setFont('helvetica','bold'); doc.setFontSize(18);
+  doc.text(inv.companyName || 'Precision Networks', 40, 30);
+  doc.setFontSize(11); doc.setFont('helvetica','normal'); doc.text('Fiber911 LLC · Weekly Administration Charge Statement', 40, 48);
+  doc.setTextColor(0,0,0); doc.setFont('helvetica','bold'); doc.setFontSize(14); doc.text(m.name, 40, 94);
+  doc.setFont('helvetica','normal'); doc.setFontSize(10);
+  doc.text('Week ending Friday ' + md(last) + '  (Sat ' + md(start) + ' – Fri ' + md(last) + ')', 40, 110);
+  doc.text('Rate: ' + mgrRateText(m) + ' · account oversight, ' + (inv.clientName || 'City of Arlington'), 40, 124);
+  doc.text('Generated ' + new Date().toLocaleString('en-US'), W - 40, 94, {align:'right'});
+  let tot = 0, invTot = 0, profTot = 0;
+  const body = all.map(x=>{ const c = dashCompleted(x.t), fee = mgrTicketFee(m, x); tot += fee; invTot += x.amt; profTot += ticketProfit(x);
+    return [c ? c.toLocaleDateString('en-US',{month:'numeric', day:'numeric'}) : '', x.t.incident || x.t.ticketId, ((x.t.addrNum||'')+' '+(x.t.street||'')).trim(),
+      String(x.techName).replace(/\s*\(not assigned\)$/,''), dashMoney2(x.amt), dashMoney2(x.pay - x.cb), dashMoney2(ticketProfit(x)), dashMoney2(fee)]; });
+  doc.autoTable({ startY: 140, head: [['Done','Incident #','Address','Tech','Invoiced','Tech pay','Profit','Admin charge']], body,
+    foot: [['', all.length + ' locates', '', '', dashMoney2(invTot), dashMoney2(invTot - profTot), dashMoney2(profTot), dashMoney2(tot)]],
+    styles: {fontSize: 9, cellPadding: 4}, headStyles: {fillColor: navy, textColor: 255},
+    footStyles: {fillColor: [235,243,250], textColor: 20, fontStyle: 'bold'},
+    columnStyles: {4:{halign:'right'}, 5:{halign:'right'}, 6:{halign:'right'}, 7:{halign:'right'}}, didParseCell: d => { if(d.section !== 'body' && d.column.index >= 4) d.cell.styles.halign = 'right'; }, margin: {left: 40, right: 40} });
+  let y = doc.lastAutoTable.finalY + 28;
+  if(y > doc.internal.pageSize.getHeight() - 100){ doc.addPage(); y = 60; }
+  doc.setDrawColor(...cyan); doc.setLineWidth(1.5); doc.line(W - 260, y - 14, W - 40, y - 14);
+  doc.setFont('helvetica','bold'); doc.setFontSize(13);
+  doc.text('ADMINISTRATION CHARGE', W - 260, y + 4); doc.text(dashMoney2(tot), W - 40, y + 4, {align:'right'});
+  const safe = m.name.replace(/[^A-Za-z0-9]+/g,'-').replace(/^-|-$/g,'');
+  await shareOrDownloadPdf(doc, 'Admin-' + safe + '-week-ending-' + toLocalInputValue(last).slice(0,10) + '.pdf');
+}
 function exportTechWeekCSV(){
   const {start, end, list} = techWeekData(techWeekOffset);
   const pct = chargebackPct();
-  const rows = [['Week Start (Sat)','Tech','Ticket #','Incident #','Address','We Received','Clock Start','Due','Completed At','Business Hrs Used','Late','Invoiced Hrs','Footage','Invoice #','Invoice Amount','Chargeback %','Chargeback']];
+  const rows = [['Week Start (Sat)','Tech','Ticket #','Incident #','Address','We Received','Clock Start','Due','Completed At','Business Hrs Used','Late','Invoiced Hrs','Footage','Invoice #','Invoice Amount','Tech Pay','Late Deduction','Tech Net Pay']];
   const d = x => x ? toLocalInputValue(x).replace('T',' ') : '';
   list.forEach(r=>r.tickets.forEach(x=>{
     rows.push([d(start).slice(0,10), r.name, x.t.ticketId, x.t.incident||'', ((x.t.addrNum||'')+' '+(x.t.street||'')).trim(), fmt(x.t.weReceived).replace('—',''),
       x.s ? d(x.s.start) : '', x.s ? d(x.s.due) : '', fmt(x.t.completedAt).replace('—',''), x.s ? x.s.used.toFixed(1) : '', x.s && x.s.late ? 'Yes' : 'No',
-      x.t.duration||'', x.t.footage||'', x.t.invoiceNum||'', x.amt.toFixed(2), x.s && x.s.late ? pct : '', x.cb.toFixed(2)]);
+      x.t.duration||'', x.t.footage||'', x.t.invoiceNum||'', x.amt.toFixed(2), x.pay.toFixed(2), x.cb.toFixed(2), (x.pay - x.cb).toFixed(2)]);
   }));
   if(rows.length === 1){ showToast('No completed tickets this week'); return; }
   const csv = rows.map(r=>r.map(v=>{ const s = String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g,'""') + '"' : s; }).join(',')).join('\n');
@@ -3266,7 +3557,7 @@ function slaDetailHtml(t){
   const lines = [];
   if(s) lines.push(`<div><span class="k">48-hr clock:</span> ${slaBadge(t)}</div>
     <div class="small-note" style="margin:2px 0 6px;">Started ${slaFmtWhen(s.start)} · due ${slaFmtWhen(s.due)} · ${slaHrs(s.used)} of ${SLA_HOURS} business hrs used (weekends don't count)</div>`);
-  if(cb) lines.push(`<div><span class="k">Chargeback:</span> <b style="color:#c0392b;">${dashMoney(cb)}</b> <span class="small-note">(${chargebackPct()}% of ${dashMoney(dashAmount(t, getInvoiceSettings()))})</span></div>`);
+  if(cb) lines.push(`<div><span class="k">Late deduction:</span> <b style="color:#c0392b;">${dashMoney(cb)}</b> <span class="small-note">(${lateDeductionText()} — tech's pay on this ticket ${dashMoney2(techPayAmount(t))})</span></div>`);
   if(isAdminDevice()){
     lines.push(`<div style="margin-top:6px;"><span class="k">Assigned tech:</span></div>
       <div class="settings-row" style="margin-top:4px;">${techSelectHtml('assignSelect', t.assignedEmail)}<button class="btn btn-cyan" onclick="assignFromDetail('${t.ticketId}')">Save</button></div>
