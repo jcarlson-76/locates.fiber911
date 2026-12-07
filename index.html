@@ -815,8 +815,20 @@ function saveTickets(list){
   }
   flashAutosave();
 }
+// Clean up a pasted Apps Script URL: drop the "/u/2/"-style account segment
+// Google adds when you're signed in to several accounts (it makes every other
+// device get a sign-in page -> "Failed to fetch"), and anything after /exec.
+function cleanScriptUrl(u){
+  u = String(u||'').trim().replace(/\/macros\/u\/\d+\/s\//, '/macros/s/');
+  const i = u.indexOf('/exec');
+  return i >= 0 ? u.slice(0, i + 5) : u;
+}
 function loadSettings(){
-  try{ return JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}; }catch(e){ return {}; }
+  let s;
+  try{ s = JSON.parse(localStorage.getItem(SETTINGS_KEY)) || {}; }catch(e){ return {}; }
+  if(s.sheetsUrl){ const c = cleanScriptUrl(s.sheetsUrl); if(c !== s.sheetsUrl){ s.sheetsUrl = c; try{ localStorage.setItem(SETTINGS_KEY, JSON.stringify(s)); }catch(e){} } }
+  if(typeof s.appKey === 'string' && s.appKey !== s.appKey.trim()){ s.appKey = s.appKey.trim(); try{ localStorage.setItem(SETTINGS_KEY, JSON.stringify(s)); }catch(e){} }
+  return s;
 }
 function saveSettings(s){ localStorage.setItem(SETTINGS_KEY, JSON.stringify(s)); }
 
@@ -3443,7 +3455,8 @@ function saveUserName(){
   if(completedByField && !completedByField.value) completedByField.value = name;
 }
 function saveSheetsUrl(){
-  const url = document.getElementById('sheetsUrl').value.trim();
+  const url = cleanScriptUrl(document.getElementById('sheetsUrl').value);
+  document.getElementById('sheetsUrl').value = url;
   saveSettings({...loadSettings(), sheetsUrl:url});
   showToast('Google Sheets URL saved');
 }
