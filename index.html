@@ -491,7 +491,7 @@
 
       <div class="field">
         <label>Open Ticket</label>
-        <select id="completionSelect" onchange="renderCompletionSummary()"></select>
+        <select id="completionSelect" onchange="document.getElementById('c_completedAt').value = toLocalInputValue(new Date()); renderCompletionSummary();"></select>
       </div>
       <div id="completionSummaryWrap"></div>
 
@@ -3135,9 +3135,11 @@ function myTickets(){
 /* ---------- Weekly tech report (admin dashboard) ---------- */
 let techWeekOffset = 0; // 0 = this week, -1 = last week …
 function techWeekRange(offset){
+  // Reporting weeks run Saturday 12:00 AM through Friday 11:59 PM (week ENDS Friday),
+  // so Saturday/Sunday completions count toward the following Friday's week.
   const now = new Date();
   const start = new Date(now); start.setHours(0,0,0,0);
-  const back = (start.getDay() + 6) % 7; // days since Monday
+  const back = (start.getDay() + 1) % 7; // days since Saturday
   start.setDate(start.getDate() - back + offset * 7);
   const end = new Date(start); end.setDate(end.getDate() + 7);
   return {start, end};
@@ -3182,7 +3184,7 @@ function renderTechReport(){
   const {start, end, list} = techWeekData(techWeekOffset);
   const last = new Date(end.getTime() - 86400000);
   const label = start.toLocaleDateString('en-US',{month:'short', day:'numeric'}) + ' – ' + last.toLocaleDateString('en-US',{month:'short', day:'numeric', year:'numeric'});
-  document.getElementById('techWeekLabel').textContent = (techWeekOffset === 0 ? 'This week · ' : techWeekOffset === -1 ? 'Last week · ' : '') + label;
+  document.getElementById('techWeekLabel').textContent = (techWeekOffset === 0 ? 'This week · ' : techWeekOffset === -1 ? 'Last week · ' : '') + 'Week ending Fri ' + last.toLocaleDateString('en-US',{month:'short', day:'numeric', year:'numeric'}) + ' (Sat ' + start.toLocaleDateString('en-US',{month:'short', day:'numeric'}) + ' – Fri; weekend work counts toward this week)';
   const pct = chargebackPct();
   document.getElementById('techCbNote').innerHTML = pct
     ? `Chargeback: <b>${pct}%</b> of the invoice on each ticket completed after ${SLA_HOURS} business hours (weekends don't count). Change it in Invoice Settings.`
@@ -3210,7 +3212,7 @@ function renderTechReport(){
 function exportTechWeekCSV(){
   const {start, end, list} = techWeekData(techWeekOffset);
   const pct = chargebackPct();
-  const rows = [['Week Start','Tech','Ticket #','Incident #','Address','We Received','Clock Start','Due','Completed At','Business Hrs Used','Late','Invoiced Hrs','Footage','Invoice #','Invoice Amount','Chargeback %','Chargeback']];
+  const rows = [['Week Start (Sat)','Tech','Ticket #','Incident #','Address','We Received','Clock Start','Due','Completed At','Business Hrs Used','Late','Invoiced Hrs','Footage','Invoice #','Invoice Amount','Chargeback %','Chargeback']];
   const d = x => x ? toLocalInputValue(x).replace('T',' ') : '';
   list.forEach(r=>r.tickets.forEach(x=>{
     rows.push([d(start).slice(0,10), r.name, x.t.ticketId, x.t.incident||'', ((x.t.addrNum||'')+' '+(x.t.street||'')).trim(), fmt(x.t.weReceived).replace('—',''),
@@ -3221,7 +3223,7 @@ function exportTechWeekCSV(){
   const csv = rows.map(r=>r.map(v=>{ const s = String(v); return /[",\n]/.test(s) ? '"' + s.replace(/"/g,'""') + '"' : s; }).join(',')).join('\n');
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([csv], {type:'text/csv'}));
-  a.download = 'Tech-Week-' + d(start).slice(0,10) + '.csv';
+  a.download = 'Tech-Week-ending-' + d(new Date(end.getTime() - 86400000)).slice(0,10) + '.csv';
   document.body.appendChild(a); a.click(); a.remove();
 }
 
@@ -4540,5 +4542,6 @@ if(loadSettings().sheetsUrl){
 }
 openSearchFromHash();
 </script>
+<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon='{"version":"2024.11.0","token":"9df66c64a08e47288d98d13a422ed8fd","r":1,"spa":2}' crossorigin="anonymous"></script>
 </body>
 </html>
