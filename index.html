@@ -3790,7 +3790,7 @@ function dashRangeStart(){
 function dashRangeLabel(){
   return {'30':'last 30 days','90':'last 90 days','ytd':'this year','all':'all time'}[dashRange];
 }
-// Weekly buckets (Mon–Sun) for 30/90 days, monthly for this year / all time.
+// Weekly buckets (Sat–Fri, labeled by the Friday the week ends) for 30/90 days, monthly for this year / all time.
 function dashBuckets(){
   const now = new Date();
   const out = [];
@@ -3798,11 +3798,12 @@ function dashBuckets(){
   if(weekly){
     const n = dashRange === '30' ? 5 : 13;
     const d = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-    d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); // back to Monday
+    d.setDate(d.getDate() - ((d.getDay() + 1) % 7)); // back to Saturday (weeks END Friday; weekend work counts toward the following week)
     for(let i = n-1; i >= 0; i--){
       const s = new Date(d); s.setDate(d.getDate() - 7*i);
       const e = new Date(s); e.setDate(s.getDate() + 7);
-      out.push({start:s, end:e, label:(s.getMonth()+1)+'/'+s.getDate(), long:'Week of '+s.toLocaleDateString('en-US',{month:'short',day:'numeric'})});
+      const fri = new Date(s); fri.setDate(s.getDate() + 6);
+      out.push({start:s, end:e, label:(fri.getMonth()+1)+'/'+fri.getDate(), long:'Week ending '+fri.toLocaleDateString('en-US',{month:'short',day:'numeric'})});
     }
   } else {
     let n = 12;
@@ -4066,8 +4067,8 @@ function renderDashboard(){
   document.getElementById('dashBody')._redraw = drawCharts;
 
   document.getElementById('dashTrendTable').innerHTML =
-    `<thead><tr><th>${weekly?'Week of':'Month'}</th><th class="num">Received</th><th class="num">Completed</th><th class="num">Avg turnaround</th><th class="num">Est. work</th></tr></thead><tbody>` +
-    buckets.map((b,i)=>`<tr><td>${esc(b.long.replace('Week of ',''))}</td><td class="num">${received[i]}</td><td class="num">${completed[i]}</td><td class="num">${dashHours(turnAvg[i])}</td><td class="num">${dashMoney(revenue[i])}</td></tr>`).reverse().join('') +
+    `<thead><tr><th>${weekly?'Week ending (Fri)':'Month'}</th><th class="num">Received</th><th class="num">Completed</th><th class="num">Avg turnaround</th><th class="num">Est. work</th></tr></thead><tbody>` +
+    buckets.map((b,i)=>`<tr><td>${esc(b.long.replace('Week ending ',''))}</td><td class="num">${received[i]}</td><td class="num">${completed[i]}</td><td class="num">${dashHours(turnAvg[i])}</td><td class="num">${dashMoney(revenue[i])}</td></tr>`).reverse().join('') +
     '</tbody>';
 
   /* --- Workload --- */
