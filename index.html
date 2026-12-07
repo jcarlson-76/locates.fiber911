@@ -391,6 +391,8 @@
         <label style="margin-top:14px;">App Key</label>
         <div class="settings-row">
           <input type="password" id="appKey" placeholder="Paste the key from Apps Script" autocomplete="off">
+          <button class="btn" type="button" id="appKeyEye" onclick="toggleAppKeyVisible()" title="Show / hide key" aria-label="Show key" style="padding:0 12px;font-size:18px;">&#128065;</button>
+          <button class="btn" type="button" onclick="copyAppKey()" title="Copy key">Copy</button>
           <button class="btn btn-cyan" onclick="saveAppKey()">Save</button>
         </div>
         <div class="small-note">Required once the Apps Script has a key set. Requests without it are refused, so the script URL alone can't be used to read or change tickets.</div>
@@ -775,6 +777,10 @@ const STORAGE_NS = (location.pathname.match(/^\/([A-Za-z0-9_-]+)\//) || [,''])[1
 const STORAGE_SUFFIX = STORAGE_NS ? '_' + STORAGE_NS.toLowerCase() : '';
 const STORAGE_KEY = 'fiber911_locate_tickets' + STORAGE_SUFFIX;
 const SETTINGS_KEY = 'fiber911_locate_settings' + STORAGE_SUFFIX;
+// Must be declared before anything runs at load: once a user is signed in
+// through the Cloudflare login, the first ticket count checks this list, and a
+// later declaration crashed the page load (which then broke Sync).
+const ADMIN_EMAILS = ['jcarlson@fiber911.com'];
 
 function loadTickets(){
   try{ return JSON.parse(localStorage.getItem(STORAGE_KEY)) || []; }catch(e){ return []; }
@@ -3441,6 +3447,19 @@ function saveSheetsUrl(){
   saveSettings({...loadSettings(), sheetsUrl:url});
   showToast('Google Sheets URL saved');
 }
+// Show/hide and copy the app key, so it can be read off one phone and sent to a tech.
+function toggleAppKeyVisible(){
+  const el = document.getElementById('appKey'), b = document.getElementById('appKeyEye');
+  const show = el.type === 'password';
+  el.type = show ? 'text' : 'password';
+  if(b){ b.innerHTML = show ? '&#128584;' : '&#128065;'; b.setAttribute('aria-label', show ? 'Hide key' : 'Show key'); }
+}
+function copyAppKey(){
+  const v = document.getElementById('appKey').value.trim() || loadSettings().appKey || '';
+  if(!v){ showToast('No app key saved on this device'); return; }
+  if(navigator.clipboard) navigator.clipboard.writeText(v).then(()=>showToast('App key copied'), ()=>prompt('Copy this key:', v));
+  else prompt('Copy this key:', v);
+}
 function updateLastSyncedDisplay(){
   const s = loadSettings();
   const msg = s.lastSyncedAt ? ('Last synced: '+new Date(s.lastSyncedAt).toLocaleString()) : 'Not synced yet';
@@ -4498,7 +4517,7 @@ function smsCopy(){
 // admin PIN and remembered in this device's settings.
 // Signed-in admins (via the Cloudflare Access login) get admin automatically;
 // the PIN unlock still works on devices that aren't behind the login.
-const ADMIN_EMAILS = ['jcarlson@fiber911.com'];
+// ADMIN_EMAILS is declared near the top of the script (it's needed at page load).
 function isAdminEmail(){ const e = (loadSettings().accessEmail||'').toLowerCase(); return !!e && ADMIN_EMAILS.includes(e); }
 function isAdminDevice(){ return loadSettings().adminUnlocked === true || isAdminEmail(); }
 function applyAdminVisibility(){
