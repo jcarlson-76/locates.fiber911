@@ -884,6 +884,9 @@ const SETTINGS_KEY = 'fiber911_locate_settings' + STORAGE_SUFFIX;
 // through the Cloudflare login, the first ticket count checks this list, and a
 // later declaration crashed the page load (which then broke Sync).
 const ADMIN_EMAILS = ['jcarlson@fiber911.com'];
+// Assistants see every ticket, assign techs, edit tickets (notes, files, site
+// maps) and make invoices and reports, but never get the admin Dashboard.
+const ASSISTANT_EMAILS = ['info@fiber911.com', 'kmorris@fiber911.com'];
 
 function loadTickets(){
   try{ return JSON.parse(localStorage.getItem(STORAGE_KEY)) || []; }catch(e){ return []; }
@@ -986,7 +989,8 @@ function applySignedInUi(){
   if(!note || !nameInput) return;
   if(s.accessEmail){
     note.style.display = 'block';
-    note.innerHTML = 'Signed in as <b>'+esc(s.accessName || s.accessEmail)+'</b> ('+esc(s.accessEmail)+') — <a href="/cdn-cgi/access/logout">Sign out</a>';
+    const role = ADMIN_EMAILS.includes(String(s.accessEmail).toLowerCase()) ? 'Admin' : ASSISTANT_EMAILS.includes(String(s.accessEmail).toLowerCase()) ? 'Assistant' : '';
+    note.innerHTML = 'Signed in as <b>'+esc(s.accessName || s.accessEmail)+'</b> ('+esc(s.accessEmail)+')' + (role ? ' · '+role : '') + ' — <a href="/cdn-cgi/access/logout">Sign out</a>';
     nameInput.value = s.userName || s.accessName || '';
     nameInput.disabled = true;
     nameInput.title = 'Set by your login';
@@ -1718,10 +1722,10 @@ function renderActiveTable(){
   updateRouteButton();
   const bar = document.getElementById('bulkAssignBar');
   if(bar){
-    bar.style.display = isAdminDevice() ? '' : 'none';
+    bar.style.display = canManageTickets() ? '' : 'none';
     const w = document.getElementById('bulkAssignSelectWrap');
     const cur = (document.getElementById('bulkAssignSelect')||{}).value || '';
-    if(w && isAdminDevice()) w.innerHTML = techSelectHtml('bulkAssignSelect', cur).replace('— Unassigned —', 'Choose a tech…');
+    if(w && canManageTickets()) w.innerHTML = techSelectHtml('bulkAssignSelect', cur).replace('— Unassigned —', 'Choose a tech…');
   }
 }
 function fmt(v){ if(!v) return '—'; return v.replace('T',' '); }
@@ -1835,7 +1839,7 @@ function openDetail(id){
     </div>
     ${slaDetailHtml(t)}
     ${cityTicketUrl(t) ? `<div class="row-btns" style="margin-bottom:10px;"><a class="btn btn-ghost btn-block" href="${cityTicketUrl(t)}" target="_blank" rel="noopener" style="text-decoration:none;text-align:center;">🏛️ Open City Ticket #${esc(t.incident)}</a></div>` : ''}
-    ${isAdminDevice() ? `<div class="row-btns" style="margin-bottom:10px;"><button class="btn btn-primary btn-block" onclick="openTicketEditor('${t.ticketId}')">✏️ Edit Ticket (Admin)</button></div>` : ''}
+    ${canManageTickets() ? `<div class="row-btns" style="margin-bottom:10px;"><button class="btn btn-primary btn-block" onclick="openTicketEditor('${t.ticketId}')">✏️ Edit Ticket (Admin)</button></div>` : ''}
     <div class="row-btns" style="margin-bottom:14px;">
       <button class="btn btn-cyan btn-block" onclick="openSmsForTicket('${t.ticketId}')">💬 Text Ticket</button>
       <button class="btn btn-cyan btn-block" onclick="openEmailForTicket('${t.ticketId}')">✉️ Email Ticket</button>
@@ -1993,7 +1997,7 @@ function editFieldHtml([key,label,type], t){
   return `<div class="field"><label>${label}</label><input type="${type}" id="${id}" value="${escAttr(dv)}"></div>`;
 }
 function openTicketEditor(id){
-  if(!isAdminDevice()){ showToast('Only admins can edit tickets'); return; }
+  if(!canManageTickets()){ showToast('Only admins and assistants can edit tickets'); return; }
   const t = TICKETS.find(x=>x.ticketId===id);
   if(!t) return;
   document.getElementById('detailContent').innerHTML = `
@@ -2011,7 +2015,7 @@ function openTicketEditor(id){
   document.getElementById('detailModal').classList.add('active');
 }
 function saveTicketEdits(id){
-  if(!isAdminDevice()){ showToast('Only admins can edit tickets'); return; }
+  if(!canManageTickets()){ showToast('Only admins and assistants can edit tickets'); return; }
   const t = TICKETS.find(x=>x.ticketId===id);
   if(!t) return;
   const fields = EDIT_FIELDS.concat(t.status==='completed' ? EDIT_DONE_FIELDS : []);
@@ -3256,7 +3260,7 @@ function techSelectHtml(id, selected){
     `<option value="${escAttr(x.email)}" ${x.email === String(selected||'').toLowerCase() ? 'selected' : ''}>${esc(x.name)}</option>`).join('')}</select>`;
 }
 function assignTicketTo(ids, email){
-  if(!isAdminDevice()){ showToast('Only admins can assign tickets'); return 0; }
+  if(!canManageTickets()){ showToast('Only admins and assistants can assign tickets'); return 0; }
   const tech = techOptions().find(x=>x.email === email);
   let n = 0;
   ids.forEach(id=>{
@@ -3287,7 +3291,7 @@ function assignSelectedRoute(){
 }
 
 // Techs (signed in, not admin) see only the tickets assigned to them.
-function isTechView(){ return !isAdminDevice() && !!loadSettings().accessEmail; }
+function isTechView(){ return !canManageTickets() && !!loadSettings().accessEmail; }
 function myTickets(){
   if(!isTechView()) return TICKETS;
   const me = String(loadSettings().accessEmail).toLowerCase();
@@ -3634,7 +3638,7 @@ function slaDetailHtml(t){
   if(s) lines.push(`<div><span class="k">48-hr clock:</span> ${slaBadge(t)}</div>
     <div class="small-note" style="margin:2px 0 6px;">Started ${slaFmtWhen(s.start)} · due ${slaFmtWhen(s.due)} · ${slaHrs(s.used)} of ${SLA_HOURS} business hrs used (weekends don't count)</div>`);
   if(cb) lines.push(`<div><span class="k">Late deduction:</span> <b style="color:#c0392b;">${dashMoney(cb)}</b> <span class="small-note">(${lateDeductionText()} — tech's pay on this ticket ${dashMoney2(techPayAmount(t))})</span></div>`);
-  if(isAdminDevice()){
+  if(canManageTickets()){
     lines.push(`<div style="margin-top:6px;"><span class="k">Assigned tech:</span></div>
       <div class="settings-row" style="margin-top:4px;">${techSelectHtml('assignSelect', t.assignedEmail)}<button class="btn btn-cyan" onclick="assignFromDetail('${t.ticketId}')">Save</button></div>
       ${t.assignedAt ? `<div class="small-note" style="margin-top:4px;">Assigned ${fmt(t.assignedAt)}</div>` : ''}
@@ -5291,6 +5295,9 @@ function smsCopy(){
 // ADMIN_EMAILS is declared near the top of the script (it's needed at page load).
 function isAdminEmail(){ const e = (loadSettings().accessEmail||'').toLowerCase(); return !!e && ADMIN_EMAILS.includes(e); }
 function isAdminDevice(){ return loadSettings().adminUnlocked === true || isAdminEmail(); }
+function isAssistantEmail(){ const e = (loadSettings().accessEmail||'').toLowerCase(); return !!e && ASSISTANT_EMAILS.includes(e); }
+// Admins and assistants run the tickets; only admins get the Dashboard.
+function canManageTickets(){ return isAdminDevice() || isAssistantEmail(); }
 function applyAdminVisibility(){
   const admin = isAdminDevice();
   const tab = document.getElementById('dashTabBtn');
