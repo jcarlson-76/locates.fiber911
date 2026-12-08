@@ -275,6 +275,32 @@
   .rpt-kv > div:nth-child(odd){color:var(--text-mute);font-size:12px;padding-right:8px;}
   .rpt-minimap{height:220px;border-radius:10px;border:1px solid var(--border);margin-top:6px;z-index:0;}
   .rpt-sitemap{max-width:100%;border-radius:8px;border:1px solid var(--border);display:block;margin-top:8px;}
+  /* ---- Payments & receivables ---- */
+  .rcv-drop{display:flex;flex-direction:column;align-items:center;gap:4px;margin-top:10px;padding:22px 12px;border:2px dashed var(--border);border-radius:var(--radius);text-align:center;cursor:pointer;position:relative;}
+  .rcv-drop.over{border-color:var(--cyan);background:rgba(234,88,12,.06);}
+  .rcv-drop b{font-family:'Sora',sans-serif;font-size:15px;color:var(--navy);}
+  .rcv-drop span{font-size:12px;color:var(--text-mute);}
+  .rcv-drop input{position:absolute;opacity:0;width:1px;height:1px;}
+  .rcv-results{list-style:none;margin:8px 0 0;padding:0;display:flex;flex-direction:column;gap:4px;font-size:12.5px;}
+  .rcv-results li{padding:6px 10px;border-radius:8px;border:1px solid var(--border);}
+  .rcv-results li.ok{border-color:#1c8a53;color:#1c8a53;}
+  .rcv-results li.err{border-color:var(--red);color:var(--red);}
+  .rcv-seg{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0;}
+  .rcv-seg button{font:inherit;font-size:12.5px;font-weight:600;padding:6px 12px;border-radius:20px;border:1px solid var(--border);background:transparent;color:var(--text-mute);cursor:pointer;}
+  .rcv-seg button.on{background:var(--navy);border-color:var(--navy);color:#fff;}
+  .rcv-pill{display:inline-block;font-size:10.5px;font-weight:700;padding:3px 8px;border-radius:20px;font-family:'JetBrains Mono',monospace;white-space:nowrap;}
+  .rcv-pill.paid{background:#e3f7ec;color:#1c8a53;}
+  .rcv-pill.await{background:#e8edf7;color:#2f3b65;}
+  .rcv-pill.miss{background:#fdecea;color:#c0392b;}
+  .rcv-pill.short{background:#fff3e0;color:#b5650b;}
+  .rcv-pill.note{background:#f3e5f5;color:#7b1fa2;}
+  .rcv-pay{border:1px solid var(--border);border-radius:var(--radius);margin-bottom:8px;}
+  .rcv-pay summary{list-style:none;cursor:pointer;display:flex;justify-content:space-between;gap:10px;padding:10px 12px;font-size:13px;}
+  .rcv-pay summary::-webkit-details-marker{display:none;}
+  .rcv-pay summary b{font-family:'JetBrains Mono',monospace;}
+  .rcv-pay .table-wrap{padding:0 8px 8px;}
+  .rcv-sm{display:none;}
+  @media(max-width:640px){.rcv-sm{display:block;font-family:inherit;}}
 </style>
 </head>
 <body>
@@ -695,6 +721,56 @@
         <h2>Completed, not yet invoiced</h2>
         <div class="hint">All completed tickets with no invoice # yet, regardless of date range.</div>
         <div class="table-wrap"><table class="dash-table" id="dashUnbilled"></table></div>
+      </div>
+
+      <!-- ===== Payments & receivables (City remittance advice) ===== -->
+      <div class="dash-section">Payments &amp; receivables</div>
+      <div class="dash-kpis" id="rcvKpis"></div>
+      <div class="card">
+        <h2>Load remittance advice</h2>
+        <div class="hint">Drop the City's RemitAdvice CSVs here when they arrive (before the money hits the account). Several files at once is fine, a file holding more than one payment is fine, and loading the same file twice won't double count.</div>
+        <label class="rcv-drop" id="rcvDrop" for="rcvFile">
+          <b>Drop RemitAdvice CSVs here</b>
+          <span>or tap to choose files</span>
+          <input id="rcvFile" type="file" accept=".csv,text/csv" multiple>
+        </label>
+        <ul class="rcv-results" id="rcvResults"></ul>
+        <div class="settings-row" style="margin-top:10px;flex-wrap:wrap;gap:6px;">
+          <button class="btn btn-ghost" id="rcvDriveBtn" type="button" onclick="rcvConnectDrive()">Connect Google Drive</button>
+          <button class="btn btn-ghost" type="button" onclick="rcvExportMissed()">Export missed invoices</button>
+        </div>
+        <div class="small-note" id="rcvDriveNote">Payments are kept on this device. Connect Google Drive to share them with the Remittance Log page and your other devices.</div>
+      </div>
+
+      <div class="card">
+        <h2>Locate invoices (INV-5 digits)</h2>
+        <div class="hint">Every invoiced locate in the app, matched to the City's payments by invoice #. <b>Possibly missed</b> = unpaid 30+ days after it was completed, or the City has since paid later locate invoices and skipped this one. All dates, not just the range above.</div>
+        <div class="rcv-seg" id="rcvFilter">
+          <button type="button" data-f="attention" class="on">Needs attention</button>
+          <button type="button" data-f="awaiting">Awaiting</button>
+          <button type="button" data-f="paid">Paid</button>
+          <button type="button" data-f="all">All</button>
+        </div>
+        <div class="table-wrap"><table class="dash-table" id="rcvLocates"></table></div>
+        <div id="rcvOrphanBox" style="display:none;margin-top:12px;">
+          <h2 style="font-size:14px;">Paid, but not in the app</h2>
+          <div class="hint">Locate invoices the City paid that no ticket on this device carries. Usually older tickets, or an invoice # typed differently on the ticket.</div>
+          <div class="table-wrap"><table class="dash-table" id="rcvOrphans"></table></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Construction &amp; engineering (INV-4 digits)</h2>
+        <div class="hint">Project invoices paid on the same remittances. Kept separate from locates.</div>
+        <div class="dash-kpis" id="rcvCeKpis" style="margin-top:10px;"></div>
+        <div class="table-wrap"><table class="dash-table" id="rcvCe"></table></div>
+        <div class="small-note" id="rcvCeGaps"></div>
+      </div>
+
+      <div class="card">
+        <h2>Payments received</h2>
+        <div class="hint">Each remittance, newest first. Tap one to see its invoices.</div>
+        <div id="rcvPays"></div>
       </div>
 
       <div class="dash-section">Map &amp; workload</div>
@@ -4266,6 +4342,395 @@ function dashKpi(k){
   </${tag}>`;
 }
 
+/* ================= Payments & receivables (City remittance advice) =================
+   Reads the City's RemitAdvice CSVs, keeps every payment, and matches each paid
+   invoice to its locate ticket by invoice #. INV-5 digits = locates (matched to
+   tickets), INV-4 digits = construction & engineering (kept separate).
+   Uses the same payment format and the same Google Drive file as remittance.html,
+   so the two pages share one master log. */
+const RCV_KEY = 'fiber911_remittances' + STORAGE_SUFFIX;
+const RCV_DRIVE_FILE = 'Remittance Master Log.json';
+const RCV_CLIENT_ID = '618361856688-99c1b2keignk9n4vq7ukirvlbqqn180o.apps.googleusercontent.com';
+const RCV_MISSED_DAYS = 30;     // unpaid this many days after completion = possibly missed
+const RCV_SKIP_GRACE_DAYS = 10; // a later invoice paid this long after completion also flags it
+let rcvStore = {};
+let rcvFilter = 'attention';
+let rcvDrive = {token:null, exp:0, client:null, fileId:null, saving:false, dirty:false, timer:null};
+try{ rcvStore = JSON.parse(localStorage.getItem(RCV_KEY)) || {}; }catch(e){ rcvStore = {}; }
+rcvClean();
+
+function rcvClean(){
+  // drop anything that isn't a real payment (e.g. a repeated header row read as data)
+  Object.keys(rcvStore).forEach(k=>{
+    const p = rcvStore[k];
+    if(!p || !p.ref || /^reference number$/i.test(String(p.ref).trim()) || !Array.isArray(p.lines)) delete rcvStore[k];
+  });
+}
+const rcvSafeId = ref => String(ref).replace(/[^A-Za-z0-9_\-.~:@+]/g,'_').slice(0,180);
+const rcvCents = n => Math.round(Number(n||0)*100);
+const rcvMoney = n => (n<0?'-':'') + '$' + Math.abs(n).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+function rcvNum(v){ const s=String(v??'').replace(/[$,\s]/g,''); const neg=/^\(.*\)$/.test(s); const n=parseFloat(s.replace(/[()]/g,'')); return isNaN(n)?0:(neg?-n:n); }
+function rcvIso(d){ const m=String(d||'').trim().match(/^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/); if(!m) return String(d||'').trim(); let y=+m[3]; if(y<100) y+=2000; return `${y}-${m[1].padStart(2,'0')}-${m[2].padStart(2,'0')}`; }
+function rcvDate(isoStr){ const m=String(isoStr||'').match(/^(\d{4})-(\d{2})-(\d{2})/); return m ? new Date(+m[1], +m[2]-1, +m[3]) : null; }
+function rcvShort(d){ return d ? d.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'2-digit'}) : '—'; }
+// "INV-13816B" -> {digits:'13816', n:13816, suffix:'B', series:'loc'}
+function rcvKey(s){
+  const m = String(s||'').toUpperCase().replace(/\s+/g,'').match(/(\d{3,})([A-Z]*)$/);
+  if(!m) return null;
+  return {digits:m[1], n:parseInt(m[1],10), suffix:m[2], series: m[1].length >= 5 ? 'loc' : (m[1].length === 4 ? 'ce' : 'other')};
+}
+
+function rcvParseCSV(text){
+  text = text.replace(/^﻿/,'');
+  const rows=[]; let row=[], f='', q=false;
+  for(let i=0;i<text.length;i++){
+    const c=text[i];
+    if(q){ if(c=='"'){ if(text[i+1]=='"'){f+='"';i++} else q=false } else f+=c; }
+    else if(c=='"') q=true;
+    else if(c==','){row.push(f);f=''}
+    else if(c=='\n'||c=='\r'){ if(c=='\r'&&text[i+1]=='\n')i++; row.push(f);f=''; if(row.some(v=>v.trim()!==''))rows.push(row); row=[] }
+    else f+=c;
+  }
+  row.push(f); if(row.some(v=>v.trim()!=='')) rows.push(row);
+  return rows;
+}
+// One file can hold several payments, each starting with its own header row.
+function rcvFileToPayments(text, fileName){
+  const COLS = {ref:'reference number',date:'date',amount:'amount',currency:'currency',acct:'bank account number',inv:'document reference',invDate:'document date',due:'amount due',paid:'amount paid',disc:'discount taken'};
+  const rows = rcvParseCSV(text);
+  let idx = null; const out = {};
+  for(const r of rows){
+    const cells = r.map(c=>c.trim());
+    if(cells[0].toLowerCase() === 'reference number'){
+      const head = cells.map(h=>h.toLowerCase());
+      idx = {}; for(const k in COLS) idx[k] = head.indexOf(COLS[k]);
+      const missing = ['ref','amount','inv','paid'].filter(k=>idx[k] < 0).map(k=>COLS[k]);
+      if(missing.length) throw new Error('Missing column: ' + missing.join(', ') + '.');
+      continue;
+    }
+    if(!idx) throw new Error('This doesn’t look like a City remittance file (no “Reference Number” header).');
+    const g = k => idx[k] < 0 ? '' : (cells[idx[k]] ?? '');
+    const ref = g('ref'); if(!ref) continue;
+    const p = out[ref] ||= {ref, dateISO:rcvIso(g('date')), amount:rcvNum(g('amount')), currency:g('currency')||'USD', acct:g('acct'), files:[fileName], lines:[]};
+    p.lines.push({inv:g('inv'), invDateISO:rcvIso(g('invDate')), due:rcvNum(g('due')), paid:rcvNum(g('paid')), disc:rcvNum(g('disc'))});
+  }
+  if(!Object.keys(out).length) throw new Error('No payment rows found.');
+  return Object.values(out);
+}
+function rcvMerge(list, fileName){
+  let added=0, merged=0, skipped=0;
+  for(const p of list){
+    if(!p || !p.ref || !Array.isArray(p.lines) || /^reference number$/i.test(String(p.ref).trim())) continue;
+    const id = rcvSafeId(p.ref);
+    const cur = rcvStore[id];
+    if(!cur){ rcvStore[id] = {...p, importedAt: p.importedAt || new Date().toISOString()}; added++; continue; }
+    const have = new Set(cur.lines.map(l=>l.inv));
+    const fresh = p.lines.filter(l=>!have.has(l.inv));
+    if(fresh.length){ cur.lines = cur.lines.concat(fresh); if(fileName) cur.files = [...new Set([...(cur.files||[]), fileName])]; merged++; }
+    else skipped++;
+  }
+  return {added, merged, skipped};
+}
+function rcvPersist(fromDrive){
+  try{ localStorage.setItem(RCV_KEY, JSON.stringify(rcvStore)); }catch(e){ showToast('Couldn’t save payments on this device (storage full).'); }
+  try{ renderReceivables(); }catch(e){ console.error(e); }
+  if(!fromDrive) rcvQueueSave();
+}
+async function rcvImport(files){
+  const ul = document.getElementById('rcvResults'); ul.innerHTML = '';
+  for(const file of files){
+    const li = document.createElement('li'); ul.appendChild(li);
+    try{
+      const pays = rcvFileToPayments(await file.text(), file.name);
+      const r = rcvMerge(pays, file.name);
+      const total = pays.reduce((s,p)=>s + p.amount, 0);
+      const bits = [];
+      if(r.added) bits.push(`${r.added} new payment${r.added>1?'s':''} (${rcvMoney(total)})`);
+      if(r.merged) bits.push(`${r.merged} updated`);
+      if(r.skipped) bits.push(`${r.skipped} already logged`);
+      li.className = (r.added || r.merged) ? 'ok' : '';
+      li.textContent = `${file.name} · ${bits.join(' · ')}`;
+    }catch(e){ li.className = 'err'; li.textContent = `${file.name} · ${e.message || 'Could not read this file.'}`; }
+  }
+  rcvPersist();
+}
+
+/* ---- matching ---- */
+function rcvAnalyze(){
+  const pays = Object.values(rcvStore).sort((a,b)=>String(b.dateISO).localeCompare(String(a.dateISO)));
+  const locPaid = {};      // digits -> [{p,l}]
+  const ce = [];           // [{p,l,k}]
+  const invPayCount = {};  // exact invoice string -> number of payments it appears on
+  const payMaxLoc = [];    // [{date, max}] highest locate invoice # on each payment
+  for(const p of pays){
+    let max = 0;
+    for(const l of p.lines){
+      const k = rcvKey(l.inv); if(!k) continue;
+      const exact = String(l.inv).toUpperCase().replace(/\s+/g,'');
+      invPayCount[exact] = (invPayCount[exact]||0) + 1;
+      if(k.series === 'loc'){ (locPaid[k.digits] ||= []).push({p,l,k}); if(k.n > max) max = k.n; }
+      else if(k.series === 'ce') ce.push({p,l,k});
+    }
+    payMaxLoc.push({date: rcvDate(p.dateISO), max});
+  }
+  const inv = getInvoiceSettings();
+  const now = new Date();
+  const day = 864e5;
+  const rows = [];
+  const ticketDigits = new Set();
+  for(const t of TICKETS){
+    const k = rcvKey(t.invoiceNum);
+    if(!k || k.series !== 'loc') continue;
+    ticketDigits.add(k.digits);
+    const est = dashAmount(t, inv);
+    const comp = dashCompleted(t);
+    const entries = locPaid[k.digits] || [];
+    const r = {t, k, est, comp, entries, status:'', paidAmt:0, dueAmt:0, paidOn:null, age:null, note:''};
+    if(entries.length){
+      r.paidAmt = entries.reduce((s,e)=>s + e.l.paid, 0);
+      r.dueAmt = entries.reduce((s,e)=>s + e.l.due, 0);
+      r.paidOn = entries.map(e=>rcvDate(e.p.dateISO)).filter(Boolean).sort((a,b)=>b-a)[0] || null;
+      const twice = entries.some(e=>(invPayCount[String(e.l.inv).toUpperCase().replace(/\s+/g,'')]||0) > 1);
+      const short = entries.some(e=>rcvCents(e.l.paid) < rcvCents(e.l.due) - rcvCents(e.l.disc));
+      r.status = twice ? 'twice' : short ? 'short' : 'paid';
+      const revs = entries.filter(e=>e.k.suffix).length;
+      if(revs) r.note = `incl. revised ${entries.filter(e=>e.k.suffix).map(e=>e.l.inv).join(', ')}`;
+      if(est > 0 && Math.abs(rcvCents(r.dueAmt) - rcvCents(est)) >= 100) r.note = (r.note ? r.note + ' · ' : '') + `City billed ${rcvMoney(r.dueAmt)}, app est. ${rcvMoney(est)}`;
+    } else {
+      r.age = comp ? Math.floor((now - comp) / day) : null;
+      const skipped = comp && payMaxLoc.some(x=>x.date && x.max > k.n && (x.date - comp) / day >= RCV_SKIP_GRACE_DAYS);
+      r.status = (r.age != null && r.age >= RCV_MISSED_DAYS) || skipped ? 'missed' : 'awaiting';
+      if(skipped && !(r.age >= RCV_MISSED_DAYS)) r.note = 'Later invoices already paid';
+    }
+    rows.push(r);
+  }
+  const orphans = [];
+  Object.keys(locPaid).forEach(d=>{ if(!ticketDigits.has(d)) locPaid[d].forEach(e=>orphans.push(e)); });
+  return {pays, rows, ce, orphans};
+}
+
+const RCV_PILL = {
+  paid:'<span class="rcv-pill paid">PAID</span>',
+  twice:'<span class="rcv-pill miss">PAID TWICE</span>',
+  short:'<span class="rcv-pill short">SHORT PAID</span>',
+  missed:'<span class="rcv-pill miss">POSSIBLY MISSED</span>',
+  awaiting:'<span class="rcv-pill await">AWAITING</span>'
+};
+
+function renderReceivables(){
+  const box = document.getElementById('rcvKpis');
+  if(!box || !isAdminDevice()) return;
+  const {pays, rows, ce, orphans} = rcvAnalyze();
+  const sum = (arr, f) => arr.reduce((s,x)=>s + f(x), 0);
+  const received = sum(pays, p=>p.amount);
+  const locPaidRows = rows.filter(r=>r.entries.length);
+  const missed = rows.filter(r=>r.status === 'missed');
+  const awaiting = rows.filter(r=>r.status === 'awaiting');
+  const issues = rows.filter(r=>r.status === 'short' || r.status === 'twice');
+  const outstanding = missed.concat(awaiting);
+  const bucket = [0,0,0,0];
+  outstanding.forEach(r=>{ const a = r.age ?? 0; bucket[a <= 30 ? 0 : a <= 60 ? 1 : a <= 90 ? 2 : 3] += r.est; });
+  box.innerHTML = [
+    {lbl:'Received (all remittances)', num: rcvMoney(received), sub: pays.length + ' payment' + (pays.length!==1?'s':'') + (pays[0] ? ' · last ' + rcvShort(rcvDate(pays[0].dateISO)) : '')},
+    {lbl:'Locates paid', num: rcvMoney(sum(locPaidRows, r=>r.paidAmt)), sub: locPaidRows.length + ' invoices matched'},
+    {lbl:'Locates awaiting payment', num: rcvMoney(sum(awaiting, r=>r.est)), sub: awaiting.length + ' invoices · under ' + RCV_MISSED_DAYS + ' days (est.)'},
+    {lbl:'Possibly missed', num: rcvMoney(sum(missed, r=>r.est)), sub: missed.length ? missed.length + ' invoices · follow up with the City' : 'None', cls: missed.length ? 'alert' : ''},
+    {lbl:'Outstanding by age', num: rcvMoney(sum(outstanding, r=>r.est)), sub: `0–30: ${dashMoney(bucket[0])} · 31–60: ${dashMoney(bucket[1])} · 61–90: ${dashMoney(bucket[2])} · 90+: ${dashMoney(bucket[3])}`, cls: (bucket[2]+bucket[3]) ? 'warn' : ''},
+    {lbl:'Payment issues', num: issues.length, sub: issues.length ? 'Short or paid twice' : 'None', cls: issues.length ? 'alert' : ''}
+  ].map(dashKpi).join('');
+
+  /* locate table */
+  document.querySelectorAll('#rcvFilter button').forEach(b=>b.classList.toggle('on', b.dataset.f === rcvFilter));
+  let list = rows;
+  if(rcvFilter === 'attention') list = rows.filter(r=>r.status === 'missed' || r.status === 'short' || r.status === 'twice').sort((a,b)=>(b.age||0)-(a.age||0) || a.k.n-b.k.n);
+  else if(rcvFilter === 'awaiting') list = awaiting.slice().sort((a,b)=>(b.age||0)-(a.age||0));
+  else if(rcvFilter === 'paid') list = locPaidRows.slice().sort((a,b)=>(b.paidOn||0)-(a.paidOn||0) || b.k.n-a.k.n);
+  else list = rows.slice().sort((a,b)=>b.k.n-a.k.n);
+  const tbl = document.getElementById('rcvLocates');
+  if(!rows.length){
+    tbl.innerHTML = '<tr><td class="empty" style="border:none;">No tickets with an invoice # yet.</td></tr>';
+  } else if(!list.length){
+    tbl.innerHTML = `<tr><td class="empty" style="border:none;">${rcvFilter==='attention' ? 'Nothing needs attention. Every locate invoice is paid or still inside ' + RCV_MISSED_DAYS + ' days.' : 'Nothing here.'}</td></tr>`;
+  } else {
+    const shown = list.slice(0, 200);
+    tbl.innerHTML = '<thead><tr><th>Invoice</th><th class="hide-sm">Ticket</th><th class="hide-sm">Completed</th><th>Status</th><th class="num">Amount</th><th class="hide-sm">Paid on</th><th class="hide-sm">Payment</th></tr></thead><tbody>' +
+      shown.map(r=>{
+        const amt = r.entries.length ? rcvMoney(r.paidAmt) : rcvMoney(r.est) + '<span class="small-note" style="display:block;margin:0;">est.</span>';
+        const ages = r.entries.length ? '' : (r.age != null ? ` <span class="small-note" style="margin:0;">${r.age}d</span>` : '');
+        return `<tr class="click" onclick="openDetail('${esc(r.t.ticketId)}')">
+          <td class="ticket-id">${esc(r.t.invoiceNum)}<span class="small-note rcv-sm" style="margin:0;">${esc(r.t.ticketId)}</span></td>
+          <td class="hide-sm">${esc(r.t.ticketId)}<span class="small-note" style="display:block;margin:0;">${esc(r.t.addrNum)} ${esc(r.t.street)}</span></td>
+          <td class="hide-sm">${rcvShort(r.comp)}</td>
+          <td>${RCV_PILL[r.status]}${ages}${r.note ? `<span class="small-note" style="display:block;margin:2px 0 0;white-space:normal;">${esc(r.note)}</span>` : ''}</td>
+          <td class="num">${amt}</td>
+          <td class="hide-sm">${r.paidOn ? rcvShort(r.paidOn) : '—'}</td>
+          <td class="hide-sm mono">${r.entries.length ? esc([...new Set(r.entries.map(e=>e.p.ref))].join(', ')) : '—'}</td></tr>`;
+      }).join('') + '</tbody>' +
+      (list.length > shown.length ? `<tfoot><tr><td colspan="7" class="small-note">Showing ${shown.length} of ${list.length}</td></tr></tfoot>` : '');
+  }
+
+  /* paid locates with no ticket on this device */
+  const ob = document.getElementById('rcvOrphanBox');
+  ob.style.display = orphans.length ? 'block' : 'none';
+  if(orphans.length){
+    const o = orphans.slice().sort((a,b)=>a.k.n-b.k.n);
+    document.getElementById('rcvOrphans').innerHTML = '<thead><tr><th>Invoice</th><th class="hide-sm">Inv. date</th><th class="num">Paid</th><th>Paid on</th><th class="hide-sm">Payment</th></tr></thead><tbody>' +
+      o.map(e=>`<tr><td class="ticket-id">${esc(e.l.inv)}</td><td class="hide-sm">${rcvShort(rcvDate(e.l.invDateISO))}</td><td class="num">${rcvMoney(e.l.paid)}</td><td>${rcvShort(rcvDate(e.p.dateISO))}</td><td class="hide-sm mono">${esc(e.p.ref)}</td></tr>`).join('') + '</tbody>';
+  }
+
+  /* construction & engineering */
+  const ceSorted = ce.slice().sort((a,b)=>a.k.n-b.k.n || a.k.suffix.localeCompare(b.k.suffix));
+  const ceTotal = sum(ce, e=>e.l.paid);
+  const ceLast = ce.map(e=>rcvDate(e.p.dateISO)).filter(Boolean).sort((a,b)=>b-a)[0];
+  document.getElementById('rcvCeKpis').innerHTML = [
+    {lbl:'Paid to date', num: rcvMoney(ceTotal), sub: ce.length + ' invoice' + (ce.length!==1?'s':'')},
+    {lbl:'Last payment', num: ceLast ? rcvShort(ceLast) : '—', sub: ceLast ? 'from the City' : 'None yet'},
+    {lbl:'Largest invoice', num: ce.length ? rcvMoney(Math.max(...ce.map(e=>e.l.paid))) : '—', sub: ce.length ? esc(ce.slice().sort((a,b)=>b.l.paid-a.l.paid)[0].l.inv) : ''}
+  ].map(dashKpi).join('');
+  const ceTbl = document.getElementById('rcvCe');
+  if(!ce.length){
+    ceTbl.innerHTML = '<tr><td class="empty" style="border:none;">No construction or engineering invoices on the remittances yet.</td></tr>';
+    document.getElementById('rcvCeGaps').textContent = '';
+  } else {
+    ceTbl.innerHTML = '<thead><tr><th>Invoice</th><th class="hide-sm">Inv. date</th><th class="num">Billed</th><th class="num">Paid</th><th>Paid on</th><th class="hide-sm">Payment</th></tr></thead><tbody>' +
+      ceSorted.map(e=>{
+        const short = rcvCents(e.l.paid) < rcvCents(e.l.due) - rcvCents(e.l.disc);
+        return `<tr><td class="ticket-id">${esc(e.l.inv)}${short ? ' <span class="rcv-pill short">SHORT</span>' : ''}</td><td class="hide-sm">${rcvShort(rcvDate(e.l.invDateISO))}</td><td class="num">${rcvMoney(e.l.due)}</td><td class="num">${rcvMoney(e.l.paid)}</td><td>${rcvShort(rcvDate(e.p.dateISO))}</td><td class="hide-sm mono">${esc(e.p.ref)}</td></tr>`;
+      }).join('') + `</tbody><tfoot><tr><td colspan="3"><b>Total</b></td><td class="num"><b>${rcvMoney(ceTotal)}</b></td><td colspan="2"></td></tr></tfoot>`;
+    const nums = [...new Set(ce.map(e=>e.k.n))].sort((a,b)=>a-b);
+    const gaps = [];
+    for(let i=1;i<nums.length;i++){ if(nums[i]-nums[i-1] > 1 && nums[i]-nums[i-1] <= 100) for(let n=nums[i-1]+1;n<nums[i];n++) gaps.push(n); }
+    document.getElementById('rcvCeGaps').textContent = gaps.length
+      ? `Not on any remittance yet: ${gaps.map(n=>'INV-'+n).join(', ')}. Some may be locate-series numbers, voided, or billed elsewhere; check any you expect payment on.`
+      : 'No gaps in the construction & engineering invoice numbers.';
+  }
+
+  /* payments */
+  const pb = document.getElementById('rcvPays');
+  if(!pays.length){
+    pb.innerHTML = '<div class="empty" style="padding:16px 8px;">No remittances loaded yet. Drop a RemitAdvice CSV above.</div>';
+  } else {
+    pb.innerHTML = pays.map(p=>{
+      const lineSum = sum(p.lines, l=>rcvCents(l.paid));
+      const diff = rcvCents(p.amount) - lineSum;
+      const loc = p.lines.filter(l=>rcvKey(l.inv)?.series === 'loc'), cel = p.lines.filter(l=>rcvKey(l.inv)?.series === 'ce');
+      const lines = p.lines.slice().sort((a,b)=>String(a.inv).localeCompare(String(b.inv),undefined,{numeric:true}));
+      return `<details class="rcv-pay"><summary><span><b>${esc(p.ref)}</b> · ${rcvShort(rcvDate(p.dateISO))}<span class="small-note" style="display:block;margin:0;">${loc.length} locate · ${cel.length} construction/eng.${diff ? ' · <span style="color:var(--red);">lines off by ' + rcvMoney(diff/100) + '</span>' : ''}</span></span><b>${rcvMoney(p.amount)}</b></summary>
+        <div class="table-wrap"><table class="dash-table"><thead><tr><th>Invoice</th><th>Type</th><th class="hide-sm">Inv. date</th><th class="num">Due</th><th class="num">Paid</th></tr></thead><tbody>${
+          lines.map(l=>{ const k = rcvKey(l.inv); return `<tr><td class="ticket-id">${esc(l.inv)}</td><td>${k?.series==='loc'?'Locate':k?.series==='ce'?'Constr./Eng.':'Other'}</td><td class="hide-sm">${rcvShort(rcvDate(l.invDateISO))}</td><td class="num">${rcvMoney(l.due)}</td><td class="num">${rcvMoney(l.paid)}</td></tr>`; }).join('')
+        }</tbody></table></div>
+        <div class="small-note" style="padding:0 12px 10px;">From ${esc((p.files||[]).join(', '))} · <a href="#" onclick="rcvRemove('${rcvSafeId(p.ref)}');return false;" style="color:var(--red);">Remove this payment</a></div>
+      </details>`;
+    }).join('');
+  }
+}
+
+function rcvRemove(id){
+  const p = rcvStore[id]; if(!p) return;
+  if(!confirm(`Remove payment ${p.ref} (${rcvMoney(p.amount)}) from the log?`)) return;
+  delete rcvStore[id]; rcvPersist(); showToast('Payment removed');
+}
+
+function rcvExportMissed(){
+  const {rows} = rcvAnalyze();
+  const missed = rows.filter(r=>r.status === 'missed').sort((a,b)=>a.k.n-b.k.n);
+  if(!missed.length){ showToast('No possibly-missed locate invoices right now.'); return; }
+  const q = v => /[",\n]/.test(String(v)) ? `"${String(v).replace(/"/g,'""')}"` : String(v);
+  const out = [['Invoice #','Ticket','Address','Completed','Days since completed','Amount (est.)','Note']]
+    .concat(missed.map(r=>[r.t.invoiceNum, r.t.ticketId, `${r.t.addrNum||''} ${r.t.street||''}`.trim(), r.comp ? r.comp.toLocaleDateString('en-US') : '', r.age ?? '', r.est.toFixed(2), r.note]));
+  const blob = new Blob([out.map(r=>r.map(q).join(',')).join('\r\n')], {type:'text/csv'});
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+  a.download = `Fiber911_Possibly_Missed_Invoices_${new Date().toISOString().slice(0,10)}.csv`;
+  document.body.appendChild(a); a.click(); a.remove(); setTimeout(()=>URL.revokeObjectURL(a.href), 1000);
+  showToast(`Exported ${missed.length} invoice${missed.length!==1?'s':''}`);
+}
+
+/* ---- Google Drive (same file as remittance.html) ---- */
+function rcvDriveNote(msg, bad){ const n = document.getElementById('rcvDriveNote'); if(n){ n.textContent = msg; n.style.color = bad ? 'var(--red)' : ''; } }
+function rcvDriveReady(){ return rcvDrive.token && Date.now() < rcvDrive.exp; }
+function rcvSetBtn(){ const b = document.getElementById('rcvDriveBtn'); if(b) b.textContent = rcvDriveReady() ? 'Drive connected' : 'Connect Google Drive'; }
+function rcvLoadGis(){
+  return new Promise((res, rej)=>{
+    if(window.google?.accounts?.oauth2) return res();
+    const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.async = true;
+    s.onload = ()=>res(); s.onerror = ()=>rej(new Error('Couldn’t load Google sign-in.'));
+    document.head.appendChild(s);
+  });
+}
+async function rcvConnectDrive(){
+  try{
+    await rcvLoadGis();
+    if(!rcvDrive.client){
+      rcvDrive.client = google.accounts.oauth2.initTokenClient({
+        client_id: RCV_CLIENT_ID,
+        scope: 'https://www.googleapis.com/auth/drive.file',
+        callback: async r=>{
+          if(r.error){ rcvDriveNote('Google sign-in was cancelled.', true); return; }
+          rcvDrive.token = r.access_token; rcvDrive.exp = Date.now() + (r.expires_in - 60) * 1000; rcvSetBtn();
+          await rcvLoadFromDrive();
+        }
+      });
+    }
+    rcvDrive.client.requestAccessToken({prompt:''});
+  }catch(e){ rcvDriveNote(e.message || 'Couldn’t start Google sign-in.', true); }
+}
+async function rcvFetch(url, opt={}){
+  if(!rcvDriveReady()){ rcvSetBtn(); throw new Error('expired'); }
+  const r = await fetch(url, {...opt, headers:{...(opt.headers||{}), Authorization:'Bearer ' + rcvDrive.token}});
+  if(r.status === 401){ rcvDrive.token = null; rcvSetBtn(); throw new Error('expired'); }
+  if(!r.ok) throw new Error('Drive error ' + r.status);
+  return r;
+}
+async function rcvLoadFromDrive(){
+  rcvDriveNote('Loading the master log from Google Drive…');
+  try{
+    const q = encodeURIComponent(`name='${RCV_DRIVE_FILE}' and trashed=false`);
+    const j = await (await rcvFetch(`https://www.googleapis.com/drive/v3/files?q=${q}&spaces=drive&orderBy=modifiedTime desc&fields=files(id)`)).json();
+    rcvDrive.fileId = j.files?.[0]?.id || null;
+    let extra = {added:0, merged:0};
+    if(rcvDrive.fileId){
+      const data = await (await rcvFetch(`https://www.googleapis.com/drive/v3/files/${rcvDrive.fileId}?alt=media`)).json();
+      const local = Object.values(rcvStore); rcvStore = {};
+      rcvMerge(data.remits || []); extra = rcvMerge(local); rcvClean();
+    }
+    rcvPersist(true);
+    if(!rcvDrive.fileId || extra.added || extra.merged) await rcvSaveToDrive();
+    else rcvDriveNote(`Connected · ${Object.keys(rcvStore).length} payments from “${RCV_DRIVE_FILE}” in your Drive.`);
+  }catch(e){ rcvDriveNote(e.message === 'expired' ? 'Google sign-in expired. Tap Connect Google Drive.' : 'Couldn’t reach Google Drive. Tap Connect to try again.', true); }
+}
+async function rcvSaveToDrive(){
+  if(!rcvDriveReady()) return;
+  if(rcvDrive.saving){ rcvDrive.dirty = true; return; }
+  rcvDrive.saving = true; rcvDriveNote('Saving to Google Drive…');
+  try{
+    const remits = Object.values(rcvStore).sort((a,b)=>String(b.dateISO).localeCompare(String(a.dateISO)));
+    const body = JSON.stringify({app:'remittance-master-log', version:1, savedAt:new Date().toISOString(), remits}, null, 1);
+    if(rcvDrive.fileId){
+      await rcvFetch(`https://www.googleapis.com/upload/drive/v3/files/${rcvDrive.fileId}?uploadType=media`, {method:'PATCH', headers:{'Content-Type':'application/json'}, body});
+    } else {
+      const fd = new FormData();
+      fd.append('metadata', new Blob([JSON.stringify({name:RCV_DRIVE_FILE, mimeType:'application/json'})], {type:'application/json'}));
+      fd.append('file', new Blob([body], {type:'application/json'}));
+      rcvDrive.fileId = (await (await rcvFetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&fields=id', {method:'POST', body:fd})).json()).id;
+    }
+    rcvDriveNote(`Saved to Google Drive · ${new Date().toLocaleTimeString([], {hour:'numeric', minute:'2-digit'})} · ${remits.length} payments`);
+  }catch(e){ rcvDriveNote('Couldn’t save to Google Drive. Payments are kept on this device; tap Connect to try again.', true); rcvDrive.dirty = true; }
+  finally{ rcvDrive.saving = false; if(rcvDrive.dirty && rcvDriveReady()){ rcvDrive.dirty = false; rcvSaveToDrive(); } }
+}
+function rcvQueueSave(){ if(!rcvDriveReady()) return; clearTimeout(rcvDrive.timer); rcvDrive.timer = setTimeout(rcvSaveToDrive, 800); }
+
+/* ---- wiring (runs once the page has loaded) ---- */
+function rcvWire(){
+  const inp = document.getElementById('rcvFile'), drop = document.getElementById('rcvDrop'), seg = document.getElementById('rcvFilter');
+  if(!inp) return;
+  inp.addEventListener('change', e=>{ const f = [...e.target.files]; e.target.value = ''; if(f.length) rcvImport(f); });
+  ['dragenter','dragover'].forEach(t=>drop.addEventListener(t, e=>{ e.preventDefault(); drop.classList.add('over'); }));
+  ['dragleave','drop'].forEach(t=>drop.addEventListener(t, e=>{ e.preventDefault(); drop.classList.remove('over'); }));
+  drop.addEventListener('drop', e=>{ const f = [...e.dataTransfer.files].filter(f=>/\.csv$/i.test(f.name) || f.type.includes('csv')); if(f.length) rcvImport(f); else showToast('Only .csv remittance files can be loaded.'); });
+  seg.addEventListener('click', e=>{ const b = e.target.closest('button[data-f]'); if(!b) return; rcvFilter = b.dataset.f; renderReceivables(); });
+}
+if(document.readyState === 'loading') document.addEventListener('DOMContentLoaded', rcvWire); else rcvWire();
+
 function renderDashboard(){
   if(!isAdminDevice()) return;
   const empty = TICKETS.length === 0;
@@ -4356,6 +4821,8 @@ function renderDashboard(){
       }).join('') + '</tbody>' +
       (unbilled.length > 8 ? `<tfoot><tr><td colspan="7" style="border:none;"><button class="btn btn-ghost" style="min-height:34px;font-size:12.5px;" onclick="dashShowAllUnbilled=!dashShowAllUnbilled;renderDashboard();">${dashShowAllUnbilled ? 'Show fewer' : 'Show all '+unbilled.length}</button></td></tr></tfoot>` : '');
   }
+
+  try{ renderReceivables(); }catch(e){ console.error('Receivables', e); }
 
   /* --- Trends (bucketed) --- */
   const {weekly, buckets} = dashBuckets();
